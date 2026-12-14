@@ -38,7 +38,7 @@ public sealed class Selection
             keys.RemoveWhere(k => Bags.IsRetainer(k.Container));
             retainerId = retainer;
         }
-        if (keys.Count > 0 && keys.Any(k => Bags.IsSaddlebag(k.Container)) && !Bags.SaddlebagOpen)
+        if (keys.Any(k => Bags.IsSaddlebag(k.Container)) && !Bags.SaddlebagOpen)
             keys.RemoveWhere(k => Bags.IsSaddlebag(k.Container));
     }
 

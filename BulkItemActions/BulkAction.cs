@@ -69,7 +69,9 @@ public static class BulkActions
         kind is BulkActionKind.Desynthesize or BulkActionKind.AetherialReduction;
 
     /// <summary>Does the action move items between you and a retainer or your saddlebag?</summary>
-    public static bool IsMove(BulkActionKind kind) => kind >= BulkActionKind.EntrustToRetainer;
+    public static bool IsMove(BulkActionKind kind) =>
+        kind is BulkActionKind.EntrustToRetainer or BulkActionKind.RetrieveFromRetainer
+            or BulkActionKind.PlaceInSaddlebag or BulkActionKind.RemoveFromSaddlebag;
 
     /// <summary>Where the action's items must be: a retainer's or the saddlebag's for taking out, else on you.</summary>
     public static Storage From(BulkActionKind kind) => kind switch
