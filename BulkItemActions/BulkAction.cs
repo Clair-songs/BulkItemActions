@@ -1,6 +1,9 @@
 namespace BulkItemActions;
 
-/// <summary>What a run does to each selected item. Stored by name in the settings.</summary>
+/// <summary>
+/// What a run does to each selected item. The settings store it as a number, so new actions go at the
+/// end (the order in the window is <see cref="BulkActions.All"/>).
+/// </summary>
 public enum BulkActionKind
 {
     Desynthesize,
@@ -10,6 +13,12 @@ public enum BulkActionKind
 
     /// <summary>Any entry of the item menu, by the text you type.</summary>
     MenuEntry,
+
+    // Moves, while the retainer's or saddlebag's window is open.
+    EntrustToRetainer,
+    RetrieveFromRetainer,
+    PlaceInSaddlebag,
+    RemoveFromSaddlebag,
 }
 
 /// <summary>The actions' names, menu texts, and which items each one works on.</summary>
@@ -18,7 +27,8 @@ public static class BulkActions
     public static readonly BulkActionKind[] All =
     {
         BulkActionKind.Desynthesize, BulkActionKind.Discard, BulkActionKind.ExtractMateria,
-        BulkActionKind.AetherialReduction, BulkActionKind.MenuEntry,
+        BulkActionKind.AetherialReduction, BulkActionKind.EntrustToRetainer, BulkActionKind.RetrieveFromRetainer,
+        BulkActionKind.PlaceInSaddlebag, BulkActionKind.RemoveFromSaddlebag, BulkActionKind.MenuEntry,
     };
 
     /// <summary>The action's name in the window (the English menu entry's text, for the built-in ones).</summary>
@@ -32,6 +42,10 @@ public static class BulkActions
         BulkActionKind.Discard => "Discard",
         BulkActionKind.ExtractMateria => "Extract Materia",
         BulkActionKind.AetherialReduction => "Aetherial Reduction",
+        BulkActionKind.EntrustToRetainer => "Entrust to Retainer",
+        BulkActionKind.RetrieveFromRetainer => "Retrieve from Retainer",
+        BulkActionKind.PlaceInSaddlebag => "Place in Saddlebag",
+        BulkActionKind.RemoveFromSaddlebag => "Remove from Saddlebag",
         _ => string.Empty,
     };
 
@@ -54,8 +68,31 @@ public static class BulkActions
     public static bool OneAtATime(BulkActionKind kind) =>
         kind is BulkActionKind.Desynthesize or BulkActionKind.AetherialReduction;
 
-    /// <summary>Can the action be done to this item? (Menu entries: anything; the menu decides.)</summary>
-    public static bool AppliesTo(BulkActionKind kind, BagItem item) => kind switch
+    /// <summary>Does the action move items between you and a retainer or your saddlebag?</summary>
+    public static bool IsMove(BulkActionKind kind) => kind >= BulkActionKind.EntrustToRetainer;
+
+    /// <summary>Where the action's items must be: a retainer's or the saddlebag's for taking out, else on you.</summary>
+    public static Storage From(BulkActionKind kind) => kind switch
+    {
+        BulkActionKind.RetrieveFromRetainer => Storage.Retainer,
+        BulkActionKind.RemoveFromSaddlebag => Storage.Saddlebag,
+        _ => Storage.Carried,
+    };
+
+    /// <summary>Where a move puts the items.</summary>
+    public static Storage To(BulkActionKind kind) => kind switch
+    {
+        BulkActionKind.EntrustToRetainer => Storage.Retainer,
+        BulkActionKind.PlaceInSaddlebag => Storage.Saddlebag,
+        _ => Storage.Carried,
+    };
+
+    /// <summary>
+    /// Can the action be done to this item? It has to be where the action takes items from (a menu entry
+    /// by name: anywhere, the menu decides); then each action's own rule.
+    /// </summary>
+    public static bool AppliesTo(BulkActionKind kind, BagItem item) =>
+        (kind == BulkActionKind.MenuEntry || Bags.In(From(kind), item.Container)) && kind switch
     {
         BulkActionKind.Desynthesize => item.Info.CanDesynth,
         BulkActionKind.Discard => !item.Info.Indisposable,

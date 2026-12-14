@@ -22,14 +22,22 @@ public sealed record ItemInfo(
     bool Untradable, bool Unique, bool Collectable, uint CategoryId, string Category, int CategoryOrder,
     byte Rarity);
 
-/// <summary>An item in your bags or armoury chest, as the list shows it.</summary>
+/// <summary>Where items are kept: on you (bags and armoury chest), with the open retainer, or in your saddlebag.</summary>
+public enum Storage
+{
+    Carried,
+    Retainer,
+    Saddlebag,
+}
+
+/// <summary>An item in your bags, armoury chest, or an open retainer or saddlebag, as the list shows it.</summary>
 public sealed record BagItem(ItemKey Key, int Quantity, ushort Spiritbond, ItemInfo Info, bool InGearSet)
 {
     public InventoryType Container => Key.Container;
     public int Slot => Key.Slot;
 }
 
-/// <summary>Reading your bags and armoury chest (framework thread only).</summary>
+/// <summary>Reading your bags and armoury chest, and an open retainer or saddlebag (framework thread only).</summary>
 public static unsafe class Bags
 {
     public static readonly InventoryType[] BagPages =
@@ -45,15 +53,55 @@ public static unsafe class Bags
         InventoryType.ArmoryNeck, InventoryType.ArmoryWrist, InventoryType.ArmoryRings,
     };
 
+    /// <summary>A retainer's pages (the game loads them while you talk to the retainer).</summary>
+    public static readonly InventoryType[] RetainerPages =
+    {
+        InventoryType.RetainerPage1, InventoryType.RetainerPage2, InventoryType.RetainerPage3, InventoryType.RetainerPage4,
+        InventoryType.RetainerPage5, InventoryType.RetainerPage6, InventoryType.RetainerPage7,
+    };
+
+    /// <summary>The saddlebag's two pages, then the paid (Companion app) saddlebag's two.</summary>
+    public static readonly InventoryType[] SaddlebagPages = { InventoryType.SaddleBag1, InventoryType.SaddleBag2 };
+    public static readonly InventoryType[] PremiumSaddlebagPages = { InventoryType.PremiumSaddleBag1, InventoryType.PremiumSaddleBag2 };
+
     public static bool IsBag(InventoryType t) => Array.IndexOf(BagPages, t) >= 0;
     public static bool IsArmoury(InventoryType t) => Array.IndexOf(ArmouryPages, t) >= 0;
-    public static bool IsListed(InventoryType t) => IsBag(t) || IsArmoury(t);
+    public static bool IsRetainer(InventoryType t) => Array.IndexOf(RetainerPages, t) >= 0;
+    public static bool IsSaddlebag(InventoryType t) => Array.IndexOf(SaddlebagPages, t) >= 0 || Array.IndexOf(PremiumSaddlebagPages, t) >= 0;
+    public static bool IsListed(InventoryType t) => IsBag(t) || IsArmoury(t) || IsRetainer(t) || IsSaddlebag(t);
 
-    /// <summary>Where the item is, in short ("Bag 2 · 14", "Armoury · Head").</summary>
-    public static string Where(InventoryType t, int slot)
+    /// <summary>Is the container part of that storage?</summary>
+    public static bool In(Storage storage, InventoryType t) => storage switch
+    {
+        Storage.Retainer => IsRetainer(t),
+        Storage.Saddlebag => IsSaddlebag(t),
+        _ => IsBag(t) || IsArmoury(t),
+    };
+
+    /// <summary>The retainer you're talking to (its window open), or null.</summary>
+    public static (ulong Id, string Name)? ActiveRetainer()
+    {
+        if (GameUi.WindowId(Windows.RetainerWindows) == 0) return null;
+        var rm = RetainerManager.Instance();
+        if (rm == null || !rm->IsReady) return null;
+        var r = rm->GetActiveRetainer();
+        return r == null || r->RetainerId == 0 ? null : (r->RetainerId, r->NameString);
+    }
+
+    /// <summary>Is your saddlebag's window open?</summary>
+    public static bool SaddlebagOpen => GameUi.WindowId(Windows.SaddlebagWindows) != 0;
+
+    /// <summary>
+    /// Where the item is, in short ("Bag 2 · 14", "Armoury · Head", "Mira · 32", "Saddlebag · 40").
+    /// Retainer and saddlebag slots are counted across their pages, as their windows number them.
+    /// </summary>
+    public static string Where(InventoryType t, int slot, string? retainerName = null)
     {
         var page = Array.IndexOf(BagPages, t);
         if (page >= 0) return $"Bag {page + 1} · {slot + 1}";
+        if (IsRetainer(t)) return $"{retainerName ?? "Retainer"} · {Position(RetainerPages, t, slot)}";
+        if (Array.IndexOf(SaddlebagPages, t) >= 0) return $"Saddlebag · {Position(SaddlebagPages, t, slot)}";
+        if (Array.IndexOf(PremiumSaddlebagPages, t) >= 0) return $"Saddlebag+ · {Position(PremiumSaddlebagPages, t, slot)}";
         return "Armoury · " + t switch
         {
             InventoryType.ArmoryMainHand => "Main hand",
@@ -69,6 +117,19 @@ public static unsafe class Bags
             InventoryType.ArmoryRings => "Rings",
             _ => t.ToString(),
         };
+    }
+
+    /// <summary>A slot's number counted across a storage's pages (1 to 175 for a retainer).</summary>
+    private static int Position(InventoryType[] pages, InventoryType t, int slot)
+    {
+        var before = 0;
+        foreach (var p in pages)
+        {
+            if (p == t) break;
+            var c = Container(p);
+            before += c == null ? 0 : c->Size;
+        }
+        return before + slot + 1;
     }
 
     /// <summary>The group for items with no item type.</summary>
@@ -121,12 +182,18 @@ public static unsafe class Bags
         return item == null || item->IsEmpty() ? null : item;
     }
 
-    /// <summary>The items in your bags and armoury chest, in the game's order.</summary>
+    /// <summary>
+    /// The items in your bags and armoury chest, and in the retainer or saddlebag whose window is open, in
+    /// the game's order. (A retainer's pages stay loaded after you leave it, so its window decides.)
+    /// </summary>
     public static List<BagItem> Scan()
     {
         var list = new List<BagItem>();
         var gearSets = GearSetItems();
-        foreach (var t in BagPages.Concat(ArmouryPages))
+        IEnumerable<InventoryType> pages = BagPages.Concat(ArmouryPages);
+        if (ActiveRetainer() != null) pages = pages.Concat(RetainerPages);
+        if (SaddlebagOpen) pages = pages.Concat(SaddlebagPages).Concat(PremiumSaddlebagPages);
+        foreach (var t in pages)
         {
             var c = Container(t);
             if (c == null) continue;
@@ -161,7 +228,11 @@ public static unsafe class Bags
     {
         if (Peek(key.Container, key.Slot) is { } now && now.ItemId == key.ItemId && now.Hq == key.Hq) return key;
         if (exactOnly) return null;
-        var pages = IsBag(key.Container) ? BagPages : new[] { key.Container };
+        var pages = IsBag(key.Container) ? BagPages
+            : IsRetainer(key.Container) ? RetainerPages
+            : Array.IndexOf(SaddlebagPages, key.Container) >= 0 ? SaddlebagPages
+            : Array.IndexOf(PremiumSaddlebagPages, key.Container) >= 0 ? PremiumSaddlebagPages
+            : new[] { key.Container };
         foreach (var t in pages)
         {
             var c = Container(t);
@@ -175,6 +246,57 @@ public static unsafe class Bags
             }
         }
         return null;
+    }
+
+    /// <summary>
+    /// The containers a move into that storage can fill: the retainer's pages; the (free) saddlebag's
+    /// pages, not the paid one's, until it's known which one "Place in Saddlebag" fills; your bags (not the
+    /// armoury chest, which only some items may go to).
+    /// </summary>
+    private static InventoryType[] Destination(Storage to) => to switch
+    {
+        Storage.Retainer => RetainerPages,
+        Storage.Saddlebag => SaddlebagPages,
+        _ => BagPages,
+    };
+
+    /// <summary>Empty slots a move into that storage can use.</summary>
+    public static int FreeSlots(Storage to)
+    {
+        var free = 0;
+        foreach (var t in Destination(to))
+        {
+            var c = Container(t);
+            if (c == null) continue;
+            for (var i = 0; i < c->Size; i++)
+            {
+                var item = c->GetInventorySlot(i);
+                if (item == null || item->IsEmpty()) free++;
+            }
+        }
+        return free;
+    }
+
+    /// <summary>Does that storage already hold the item (any quality)? On you: bags, armoury chest or equipped.</summary>
+    public static bool Holds(Storage storage, uint itemId)
+    {
+        InventoryType[] pages = storage switch
+        {
+            Storage.Retainer => RetainerPages,
+            Storage.Saddlebag => [.. SaddlebagPages, .. PremiumSaddlebagPages],
+            _ => [.. BagPages, .. ArmouryPages, InventoryType.EquippedItems],
+        };
+        foreach (var t in pages)
+        {
+            var c = Container(t);
+            if (c == null) continue;
+            for (var i = 0; i < c->Size; i++)
+            {
+                var item = c->GetInventorySlot(i);
+                if (item != null && !item->IsEmpty() && item->GetBaseItemId() == itemId) return true;
+            }
+        }
+        return false;
     }
 
     /// <summary>The items saved in any of your gear sets (base item ids).</summary>

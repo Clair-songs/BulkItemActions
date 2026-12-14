@@ -7,6 +7,7 @@ namespace BulkItemActions;
 public sealed class Selection
 {
     private readonly HashSet<ItemKey> keys = [];
+    private ulong retainerId;
 
     public int Count => keys.Count;
     public bool Contains(ItemKey key) => keys.Contains(key);
@@ -24,6 +25,22 @@ public sealed class Selection
 
     /// <summary>The selected items in the game's order (bags first, then the armoury chest).</summary>
     public List<ItemKey> Ordered() => keys.OrderBy(k => (int)k.Container).ThenBy(k => k.Slot).ToList();
+
+    /// <summary>
+    /// Drops retainer picks once you leave that retainer (another's slots hold other things), and
+    /// saddlebag picks once its window closes. Called every frame, except during a run.
+    /// </summary>
+    public void DropStale()
+    {
+        var retainer = Bags.ActiveRetainer()?.Id ?? 0;
+        if (retainer != retainerId)
+        {
+            keys.RemoveWhere(k => Bags.IsRetainer(k.Container));
+            retainerId = retainer;
+        }
+        if (keys.Count > 0 && keys.Any(k => Bags.IsSaddlebag(k.Container)) && !Bags.SaddlebagOpen)
+            keys.RemoveWhere(k => Bags.IsSaddlebag(k.Container));
+    }
 
     /// <summary>Drops picks whose slot no longer holds that item (it was used, moved or sorted).</summary>
     public void Prune(IEnumerable<BagItem> present)

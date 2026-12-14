@@ -53,6 +53,7 @@ public sealed class Plugin : IDalamudPlugin
     {
         try
         {
+            if (!runner.Running) selection.DropStale();
             runner.Tick();
         }
         catch (Exception ex)

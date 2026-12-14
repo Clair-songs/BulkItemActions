@@ -5,12 +5,17 @@ using Newtonsoft.Json;
 
 namespace BulkItemActions;
 
-/// <summary>Which items the list shows: all of them, your bags only, or the armoury chest only.</summary>
+/// <summary>
+/// Which items the list shows: all of them, or only your bags, armoury chest, the open retainer or your
+/// saddlebag. Stored as a number, so new ones go at the end.
+/// </summary>
 public enum ListScope
 {
     All,
     Bags,
     Armoury,
+    Retainer,
+    Saddlebag,
 }
 
 /// <summary>The plugin's settings, kept by Dalamud with the plugin's config.</summary>

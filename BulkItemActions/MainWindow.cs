@@ -70,6 +70,9 @@ public sealed class MainWindow : Window
     private readonly Configuration config;
 
     private List<BagItem> items = [];
+    /// <summary>The retainer you're talking to, and whether your saddlebag is open (as of the last scan).</summary>
+    private (ulong Id, string Name)? retainer;
+    private bool saddlebagOpen;
     private DateTime lastScan;
     private string search = string.Empty;
     private string? startError;
@@ -85,7 +88,7 @@ public sealed class MainWindow : Window
         this.runner = runner;
         this.selection = selection;
         this.config = config;
-        SizeConstraints = new WindowSizeConstraints { MinimumSize = new Vector2(600, 400), MaximumSize = new Vector2(2000, 2000) };
+        SizeConstraints = new WindowSizeConstraints { MinimumSize = new Vector2(660, 400), MaximumSize = new Vector2(2000, 2000) };
         Size = new Vector2(760, 660);
         SizeCondition = ImGuiCond.FirstUseEver;
     }
@@ -161,6 +164,8 @@ public sealed class MainWindow : Window
         {
             lastScan = DateTime.Now;
             items = Services.ClientState.IsLoggedIn ? Bags.Scan() : [];
+            retainer = Bags.ActiveRetainer();
+            saddlebagOpen = Bags.SaddlebagOpen;
             if (!runner.Running) selection.Prune(items);
         }
         if (startError != null && selection.Count != errorSelectionCount) startError = null;
@@ -238,6 +243,15 @@ public sealed class MainWindow : Window
             if (ImGui.IsItemHovered()) ImGui.SetTooltip("Answers Yes for you when the entry asks a yes/no question. When off, you answer each one yourself.");
         }
 
+        // What's open for moves: the retainer you're talking to, your saddlebag (or, for a move, neither).
+        var open = retainer is { } r ? $"Retainer {r.Name} open" : saddlebagOpen ? "Saddlebag open" : null;
+        if (open != null || BulkActions.IsMove(config.Action))
+        {
+            ImGui.SameLine();
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextColored(open != null ? Palette.Success : Palette.Muted, open ?? "No retainer or saddlebag open");
+        }
+
         RightAlign(IconButtonWidth(FontAwesomeIcon.SortAmountDown) + IconButtonWidth(FontAwesomeIcon.Cog) + ImGui.GetStyle().ItemSpacing.X);
         if (ImGuiComponents.IconButton(FontAwesomeIcon.SortAmountDown)) ImGui.OpenPopup(SortPopup);
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Sort your bags or armoury chest");
@@ -273,23 +287,30 @@ public sealed class MainWindow : Window
     private void DrawSearchRow(List<BagItem> shown)
     {
         var spacing = ImGui.GetStyle().ItemSpacing.X;
-        var scopes = new[] { (ListScope.All, "All"), (ListScope.Bags, "Bags"), (ListScope.Armoury, "Armoury") };
+        // The retainer (by name) and the saddlebag can be picked only while their windows are open.
+        var scopes = new[]
+        {
+            (ListScope.All, "All", true), (ListScope.Bags, "Bags", true), (ListScope.Armoury, "Armoury", true),
+            (ListScope.Retainer, retainer?.Name ?? "Retainer", retainer != null), (ListScope.Saddlebag, "Saddlebag", saddlebagOpen),
+        };
         var scopeWidth = scopes.Sum(sc => ButtonWidth(sc.Item2));
+        var current = Scope;
         var categoriesWidth = ButtonWidth("Categories");
         var filterWidth = IconButtonWidth(FontAwesomeIcon.Filter);
 
         ImGui.SetNextItemWidth(Math.Max(120, ImGui.GetContentRegionAvail().X - scopeWidth - categoriesWidth - filterWidth - spacing * 3));
         ImGui.InputTextWithHint("##search", "Search", ref search, 64);
 
-        // All / Bags / Armoury, side by side as one switch.
+        // All / Bags / Armoury / retainer / Saddlebag, side by side as one switch.
         ImGui.SameLine();
         using (ImRaii.PushStyle(ImGuiStyleVar.ItemSpacing, new Vector2(0, 0)))
         {
             for (var n = 0; n < scopes.Length; n++)
             {
-                var (scope, label) = scopes[n];
+                var (scope, label, available) = scopes[n];
                 if (n > 0) ImGui.SameLine();
-                var on = config.Scope == scope;
+                var on = current == scope;
+                using (ImRaii.Disabled(!available))
                 using (ImRaii.PushColor(ImGuiCol.Button, Palette.Pressed, on).Push(ImGuiCol.Text, Palette.Muted, !on))
                 {
                     if (ImGui.Button($"{label}##scope") && !on)
@@ -379,10 +400,26 @@ public sealed class MainWindow : Window
             BulkActionKind.ExtractMateria => "Extract materia from",
             BulkActionKind.AetherialReduction => "Reduce",
             BulkActionKind.MenuEntry => entry.Length > 0 ? $"Run “{entry}” on" : "Run on",
+            BulkActionKind.EntrustToRetainer => "Entrust",
+            BulkActionKind.RetrieveFromRetainer => "Retrieve",
+            BulkActionKind.PlaceInSaddlebag => "Place",
+            BulkActionKind.RemoveFromSaddlebag => "Remove",
             _ => BulkActions.Title(kind),
         };
-        var label = $"{what} {count} item{(count == 1 ? "" : "s")}###run";
+        var retainerName = retainer?.Name ?? "the retainer";
+        var where = kind switch
+        {
+            BulkActionKind.EntrustToRetainer => $" to {retainerName}",
+            BulkActionKind.RetrieveFromRetainer => $" from {retainerName}",
+            BulkActionKind.PlaceInSaddlebag => " in the saddlebag",
+            BulkActionKind.RemoveFromSaddlebag => " from the saddlebag",
+            _ => "",
+        };
+        var label = $"{what} {count} item{(count == 1 ? "" : "s")}{where}###run";
         var runWidth = ButtonWidth(label);
+        // Checked before the run, every frame: a move that can't finish (no room, a window shut, an item in
+        // the wrong place) can't be started at all.
+        var blocked = count > 0 ? runner.CannotStart(kind) : null;
 
         ImGui.AlignTextToFramePadding();
         if (startError != null)
@@ -397,7 +434,14 @@ public sealed class MainWindow : Window
                 ImGui.SameLine();
                 if (Link("Clear")) selection.Clear();
             }
-            if (runner.Notes.Count > 0)
+            if (blocked != null)
+            {
+                ImGui.SameLine();
+                ImGui.TextColored(Palette.Muted, "·");
+                ImGui.SameLine();
+                ClippedText(blocked, Palette.Warning, ImGui.GetContentRegionAvail().X - runWidth - ImGui.GetStyle().ItemSpacing.X);
+            }
+            else if (runner.Notes.Count > 0)
             {
                 ImGui.SameLine();
                 ImGui.TextColored(Palette.Muted, "·");
@@ -409,6 +453,7 @@ public sealed class MainWindow : Window
         DrawLastRunPopup();
 
         RightAlign(runWidth);
+        using (ImRaii.Disabled(blocked != null))
         using (ImRaii.PushColor(ImGuiCol.Button, Palette.Tint(color))
             .Push(ImGuiCol.ButtonHovered, Palette.Tint(color, 0.26f))
             .Push(ImGuiCol.ButtonActive, Palette.Tint(color, 0.34f))
@@ -422,6 +467,7 @@ public sealed class MainWindow : Window
                 else ShowError(runner.Start(kind));
             }
         }
+        if (blocked != null && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip(blocked);
     }
 
     /// <summary>
@@ -662,13 +708,29 @@ public sealed class MainWindow : Window
     /// <summary>Are gear-set items kept back for the current action?</summary>
     private bool Protect => config.ProtectGearSets && BulkActions.UsesItemUp(config.Action);
 
+    /// <summary>The switch's choice; All while the retainer or saddlebag it names isn't open.</summary>
+    private ListScope Scope => config.Scope switch
+    {
+        ListScope.Retainer when retainer == null => ListScope.All,
+        ListScope.Saddlebag when !saddlebagOpen => ListScope.All,
+        var s => s,
+    };
+
     private IEnumerable<BagItem> Shown()
     {
         var words = search.Trim();
+        var scope = Scope;
         foreach (var i in items)
         {
-            if (config.Scope == ListScope.Bags && !Bags.IsBag(i.Container)) continue;
-            if (config.Scope == ListScope.Armoury && !Bags.IsArmoury(i.Container)) continue;
+            var inScope = scope switch
+            {
+                ListScope.Bags => Bags.IsBag(i.Container),
+                ListScope.Armoury => Bags.IsArmoury(i.Container),
+                ListScope.Retainer => Bags.IsRetainer(i.Container),
+                ListScope.Saddlebag => Bags.IsSaddlebag(i.Container),
+                _ => true,
+            };
+            if (!inScope) continue;
             if (config.OnlyApplicable && !BulkActions.AppliesTo(config.Action, i)) continue;
             if (config.MinItemLevel > 0 && i.Info.ItemLevel < config.MinItemLevel) continue;
             if (config.MaxItemLevel > 0 && i.Info.ItemLevel > config.MaxItemLevel) continue;
@@ -702,7 +764,7 @@ public sealed class MainWindow : Window
         {
             ImGui.TableNextRow();
             ImGui.TableSetColumnIndex(1);
-            ImGui.TextColored(Palette.Muted, items.Count == 0 ? "Your bags and armoury chest are empty." : "Nothing matches the search and filters.");
+            ImGui.TextColored(Palette.Muted, EmptyListText());
             return;
         }
 
@@ -726,6 +788,17 @@ public sealed class MainWindow : Window
             .OrderBy(g => g.First().Info.CategoryOrder).ThenBy(g => g.First().Info.Category)
             .Select(g => (g.Key, g.First().Info.Category, g.ToList()))
             .ToList();
+
+    /// <summary>Why the list is empty: a move's retainer or saddlebag isn't open, or nothing matches.</summary>
+    private string EmptyListText()
+    {
+        var from = BulkActions.From(config.Action);
+        if (config.Action != BulkActionKind.MenuEntry && from == Storage.Retainer && retainer == null)
+            return "Talk to a retainer at a summoning bell to see its items here.";
+        if (config.Action != BulkActionKind.MenuEntry && from == Storage.Saddlebag && !saddlebagOpen)
+            return "Open your saddlebag to see its items here.";
+        return items.Count == 0 ? "Your bags and armoury chest are empty." : "Nothing matches the search and filters.";
+    }
 
     /// <summary>The list's header: a box that selects (or clears) everything shown, then the column names.</summary>
     private void DrawHeaderRow(List<BagItem> shown, bool protect)
@@ -878,7 +951,7 @@ public sealed class MainWindow : Window
         ImGui.TableNextColumn();
         ImGui.TextUnformatted(i.Info.ItemLevel > 1 ? i.Info.ItemLevel.ToString() : "");
         ImGui.TableNextColumn();
-        ImGui.TextColored(Palette.Muted, Bags.Where(i.Container, i.Slot));
+        ImGui.TextColored(Palette.Muted, Bags.Where(i.Container, i.Slot, retainer?.Name));
     }
 
     /// <summary>What's worth knowing about an item, for its name's tooltip.</summary>

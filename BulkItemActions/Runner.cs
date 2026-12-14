@@ -64,6 +64,8 @@ public sealed class Runner
     /// <summary>We've answered the current item's dialog (Yes, Desynthesize, Extract).</summary>
     private bool answered;
     private uint territory;
+    /// <summary>For a retainer move: the retainer it started with (a run stops if you switch).</summary>
+    private ulong retainerId;
     private int failuresInARow;
 
     private BulkActionKind action;
@@ -87,15 +89,78 @@ public sealed class Runner
     /// <summary>The item being worked on (so the list can mark it), or null.</summary>
     public ItemKey? Working => Running && step != Step.Next ? current.Now : null;
 
-    /// <summary>Starts a run of the action on every selected item. Returns why it can't, or null.</summary>
-    public string? Start(BulkActionKind kind)
+    /// <summary>
+    /// Why a run of the action on the selection can't start, or null when it can. A move is checked in
+    /// full first (its windows open, every item where it's taken from, no unique item already where it
+    /// goes, and a free slot there for every item), so it's never stopped halfway for want of room.
+    /// </summary>
+    public string? CannotStart(BulkActionKind kind)
     {
         if (Running) return "A run is already in progress.";
         if (!Services.ClientState.IsLoggedIn) return "Log in first.";
-        var label = BulkActions.Label(config, kind);
-        if (label.Length == 0) return "Type the menu entry's name first.";
+        if (BulkActions.Label(config, kind).Length == 0) return "Type the menu entry's name first.";
         var picks = selection.Ordered();
         if (picks.Count == 0) return "Select some items first.";
+        if (kind == BulkActionKind.MenuEntry) return null;
+
+        var from = BulkActions.From(kind);
+        if (BulkActions.IsMove(kind))
+        {
+            var to = BulkActions.To(kind);
+            var retainer = Bags.ActiveRetainer();
+            if ((from == Storage.Retainer || to == Storage.Retainer) && retainer == null)
+                return "Open a retainer first (talk to one at a summoning bell).";
+            if ((from == Storage.Saddlebag || to == Storage.Saddlebag) && !Bags.SaddlebagOpen)
+                return "Open your saddlebag first.";
+        }
+
+        var elsewhere = picks.Count(k => !Bags.In(from, k.Container));
+        if (elsewhere > 0)
+        {
+            var place = from switch
+            {
+                Storage.Retainer => "with the retainer",
+                Storage.Saddlebag => "in your saddlebag",
+                _ => "in your bags or armoury chest",
+            };
+            return $"{elsewhere} of the selected items {(elsewhere == 1 ? "isn't" : "aren't")} {place}, " +
+                   $"where {BulkActions.Title(kind)} takes items from. Deselect {(elsewhere == 1 ? "it" : "them")} first.";
+        }
+        return BulkActions.IsMove(kind) ? RoomProblem(kind, picks) : null;
+    }
+
+    /// <summary>For a move: a unique item that's already where it would go, or too few free slots there.</summary>
+    private static string? RoomProblem(BulkActionKind kind, List<ItemKey> picks)
+    {
+        var to = BulkActions.To(kind);
+        var retainer = Bags.ActiveRetainer()?.Name ?? "the retainer";
+        // Who has the items there, as the middle of a sentence ("Mira has", "your saddlebag has", "you have").
+        var (holder, has) = to switch
+        {
+            Storage.Retainer => (retainer, "has"),
+            Storage.Saddlebag => ("your saddlebag", "has"),
+            _ => ("you", "have"),
+        };
+        foreach (var k in picks)
+        {
+            if (Bags.Info(k.ItemId).Unique && Bags.Holds(to, k.ItemId))
+                return $"{Bags.Name(k)} is unique, and {holder} already {has} one. Deselect it first.";
+        }
+        // One free slot per item: the game may add a stack to one it already has there, but a run can't
+        // be sure of it beforehand, so it counts on none.
+        var free = Bags.FreeSlots(to);
+        if (picks.Count <= free) return null;
+        var where = to == Storage.Carried ? "your bags have" : $"{holder} {has}";
+        return $"Not enough room: {picks.Count} items need {picks.Count} free slots, and {where} {free}. " +
+               $"Deselect {picks.Count - free} or make room first.";
+    }
+
+    /// <summary>Starts a run of the action on every selected item. Returns why it can't, or null.</summary>
+    public string? Start(BulkActionKind kind)
+    {
+        if (CannotStart(kind) is { } why) return why;
+        var label = BulkActions.Label(config, kind);
+        var picks = selection.Ordered();
 
         action = kind;
         this.label = label;
@@ -108,6 +173,7 @@ public sealed class Runner
         Skipped = 0;
         failuresInARow = 0;
         territory = Services.ClientState.TerritoryType;
+        retainerId = Bags.ActiveRetainer()?.Id ?? 0;
         Running = true;
         Go(Step.Next);
         Status = $"Starting {BulkActions.Title(kind)} on {Total} item{(Total == 1 ? "" : "s")}.";
@@ -194,6 +260,11 @@ public sealed class Runner
             Stop("You're in combat.");
             return;
         }
+        if (MoveWindowGone() is { } gone)
+        {
+            Stop(gone);
+            return;
+        }
         if (DateTime.Now < waitUntil) return;
 
         switch (step)
@@ -207,6 +278,13 @@ public sealed class Runner
                 if (OwnerWindow() != 0)
                 {
                     Go(Step.WaitFree);
+                    break;
+                }
+                // A retainer's or the saddlebag's window can't be opened from here (MoveWindowGone stops the
+                // run when one closes); the bags and armoury chest can.
+                if (!Bags.In(Storage.Carried, current.Now.Container))
+                {
+                    Stop(Bags.IsRetainer(current.Now.Container) ? "The retainer's window closed." : "Your saddlebag closed.");
                     break;
                 }
                 if (!shownWindow)
@@ -439,10 +517,29 @@ public sealed class Runner
     }
 
     /// <summary>
-    /// For actions that use the item up, a picked item that's left its slot is skipped, not looked for
-    /// elsewhere: another copy there may be one you didn't pick (a different stack, other materia).
+    /// For actions that use the item up or move it, a picked item that's left its slot is skipped, not
+    /// looked for elsewhere: another copy there may be one you didn't pick (a different stack, other materia).
     /// </summary>
-    private bool ExactSlotOnly => BulkActions.UsesItemUp(action);
+    private bool ExactSlotOnly => BulkActions.UsesItemUp(action) || BulkActions.IsMove(action);
+
+    /// <summary>
+    /// For a move: why it can't go on (the retainer's or saddlebag's window closed, or you're talking to
+    /// another retainer now), or null.
+    /// </summary>
+    private string? MoveWindowGone()
+    {
+        if (!BulkActions.IsMove(action)) return null;
+        var from = BulkActions.From(action);
+        var to = BulkActions.To(action);
+        if (from == Storage.Retainer || to == Storage.Retainer)
+        {
+            var retainer = Bags.ActiveRetainer();
+            if (retainer == null) return "The retainer's window closed.";
+            if (retainer.Value.Id != retainerId) return "You're talking to another retainer now.";
+        }
+        if ((from == Storage.Saddlebag || to == Storage.Saddlebag) && !Bags.SaddlebagOpen) return "Your saddlebag closed.";
+        return null;
+    }
 
     private string Gone => ExactSlotOnly
         ? "it's no longer in the slot you selected it from (it was used, moved or sorted). Select it again."
@@ -506,7 +603,6 @@ public sealed class Runner
     /// <summary>The slots other queued items point at (so one isn't taken for another when items moved).</summary>
     private HashSet<ItemKey> Taken() => queue.Select(q => q.Now).ToHashSet();
 
-    /// <summary>The window the current item's menu opens from (its bag or armoury window), or 0 if it's shut.</summary>
-    private uint OwnerWindow() =>
-        GameUi.WindowId(Bags.IsBag(current.Now.Container) ? Windows.BagWindows : Windows.ArmouryWindows);
+    /// <summary>The window the current item's menu opens from (the one showing it), or 0 if it's shut.</summary>
+    private uint OwnerWindow() => GameUi.WindowId(Windows.For(current.Now.Container));
 }

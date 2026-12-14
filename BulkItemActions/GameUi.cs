@@ -170,6 +170,13 @@ public static class Windows
     /// <summary>The bag windows, whichever layout you use; a bag item's menu opens "from" the open one.</summary>
     public static readonly string[] BagWindows = { "Inventory", "InventoryLarge", "InventoryExpansion" };
     public static readonly string[] ArmouryWindows = { "ArmouryBoard" };
+    /// <summary>A retainer's inventory window (either layout); its items' menus open "from" it.</summary>
+    public static readonly string[] RetainerWindows = { "InventoryRetainerLarge", "InventoryRetainer" };
+    public static readonly string[] SaddlebagWindows = { "InventoryBuddy" };
+
+    /// <summary>The window an item's menu opens "from", by where the item is.</summary>
+    public static string[] For(FFXIVClientStructs.FFXIV.Client.Game.InventoryType t) =>
+        Bags.IsBag(t) ? BagWindows : Bags.IsArmoury(t) ? ArmouryWindows : Bags.IsRetainer(t) ? RetainerWindows : SaddlebagWindows;
 
     /// <summary>Every window a run waits on or answers (none of them open means the game is ready).</summary>
     public static readonly string[] Dialogs =

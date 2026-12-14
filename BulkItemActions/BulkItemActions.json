@@ -3,7 +3,7 @@
   "Name": "Bulk Item Actions",
   "InternalName": "BulkItemActions",
   "Punchline": "Select many items in your bags and armoury chest, then desynthesize, discard, extract materia from, reduce, or run any item-menu entry on all of them.",
-  "Description": "Pick items from a list of your bags and armoury chest, grouped by item type (search, filter by item level, or select everything an action works on), or right-click an item and choose \"Add to Bulk Selection\". Then choose what to do with them: Desynthesize, Discard, Extract Materia, Aetherial Reduction, or any entry of the item menu by its name. The plugin opens each item's menu, picks the entry and answers the game's confirmation for you, one item at a time.\n\nItems saved in a gear set are skipped by default. Discarding asks you once more before it starts, and a run stops if you enter combat or change zones. You can also sort your bags and armoury chest from the window. Open it with /bulkitems.",
+  "Description": "Pick items from a list of your bags and armoury chest, grouped by item type (search, filter by item level, or select everything an action works on), or right-click an item and choose \"Add to Bulk Selection\". Then choose what to do with them: Desynthesize, Discard, Extract Materia, Aetherial Reduction, or any entry of the item menu by its name. While a retainer or your saddlebag is open, you can also entrust items to it or take them out in bulk; a move only starts if there's room for every item. The plugin opens each item's menu, picks the entry and answers the game's confirmation for you, one item at a time.\n\nItems saved in a gear set are skipped by default. Discarding asks you once more before it starts, and a run stops if you enter combat or change zones. You can also sort your bags and armoury chest from the window. Open it with /bulkitems.",
   "ApplicableVersion": "any",
   "Tags": [
     "inventory",
@@ -12,7 +12,9 @@
     "discard",
     "materia",
     "aetherial reduction",
-    "bulk"
+    "bulk",
+    "retainer",
+    "saddlebag"
   ],
   "CategoryTags": [
     "utility"
