@@ -1,6 +1,4 @@
 using System;
-using FFXIVClientStructs.FFXIV.Client.System.String;
-using FFXIVClientStructs.FFXIV.Client.UI;
 
 namespace BulkItemActions;
 
@@ -47,26 +45,10 @@ public static class Sorter
         var category = Category(target);
         Services.Framework.RunOnFrameworkThread(() =>
         {
-            Send($"/itemsort clear {category}");
-            Send($"/itemsort condition {category} {condition} {(descending ? "des" : "asc")}");
-            Send($"/itemsort execute {category}");
+            GameUi.SendCommand($"/itemsort clear {category}");
+            GameUi.SendCommand($"/itemsort condition {category} {condition} {(descending ? "des" : "asc")}");
+            GameUi.SendCommand($"/itemsort execute {category}");
         });
         Services.Log.Information($"Sorted {category} by {condition} {(descending ? "des" : "asc")}");
-    }
-
-    /// <summary>Sends a text command as if typed in chat. Only the fixed /itemsort commands above are ever sent.</summary>
-    private static unsafe void Send(string command)
-    {
-        var ui = UIModule.Instance();
-        if (ui == null) return;
-        var str = Utf8String.FromString(command);
-        try
-        {
-            ui->ProcessChatBoxEntry(str);
-        }
-        finally
-        {
-            str->Dtor(true);
-        }
     }
 }

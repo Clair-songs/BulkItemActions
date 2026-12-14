@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using FFXIVClientStructs.FFXIV.Client.System.String;
+using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 
@@ -125,6 +127,25 @@ public static unsafe class GameUi
         var agent = module->GetAgentByInternalId(id);
         // Show() only when the caller found its window shut: an agent can be "active" with its window closed.
         if (agent != null) agent->Show();
+    }
+
+    /// <summary>
+    /// Sends a text command as if typed in chat (framework thread). Only the plugin's own fixed commands
+    /// are ever sent: /itemsort, /inventory, /armourychest and /saddlebag.
+    /// </summary>
+    public static void SendCommand(string command)
+    {
+        var ui = UIModule.Instance();
+        if (ui == null) return;
+        var str = Utf8String.FromString(command);
+        try
+        {
+            ui->ProcessChatBoxEntry(str);
+        }
+        finally
+        {
+            str->Dtor(true);
+        }
     }
 
     private static bool IsText(AtkValueType type) => ((int)type & 0xF) is 8 or 0xA;

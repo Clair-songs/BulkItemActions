@@ -311,12 +311,17 @@ public sealed class MainWindow : Window
                 var (place, label, available) = places[n];
                 if (n > 0) ImGui.SameLine();
                 var on = place == Places.All ? (config.ShownPlaces & open) == open : (config.ShownPlaces & place) != 0;
+                // A shut saddlebag is drawn dimmed but still takes Shift+click (which opens it); a shut
+                // retainer can't be opened from here, so its button is disabled.
                 bool clicked;
-                using (ImRaii.Disabled(!available))
+                using (ImRaii.Disabled(!available && place == Places.Retainer))
+                using (ImRaii.PushStyle(ImGuiStyleVar.Alpha, ImGui.GetStyle().Alpha * 0.5f, !available && place != Places.Retainer))
                 using (ImRaii.PushColor(ImGuiCol.Button, Palette.Pressed, on).Push(ImGuiCol.Text, Palette.Muted, !on))
                     clicked = ImGui.Button($"{label}##place");
                 if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip(PlaceTooltip(place, available));
-                if (clicked) ClickPlace(place);
+                if (!clicked) continue;
+                if (ImGui.GetIO().KeyShift) OpenPlaceWindow(place);
+                else if (available) ClickPlace(place);
             }
         }
 
@@ -353,16 +358,51 @@ public sealed class MainWindow : Window
         config.Save();
     }
 
-    /// <summary>A place button's tooltip: what a click does, and Ctrl+click (said first while Ctrl is held).</summary>
+    /// <summary>The game window a place's Shift+click opens, its name, and the command that toggles it (none: a retainer's).</summary>
+    private static (string Name, string Command, string[] Windows)? PlaceWindow(Places place) => place switch
+    {
+        Places.Bags => ("the inventory window", "/inventory", Windows.BagWindows),
+        Places.Armoury => ("the armoury chest", "/armourychest", Windows.ArmouryWindows),
+        Places.Saddlebag => ("your saddlebag", "/saddlebag", Windows.SaddlebagWindows),
+        _ => null,
+    };
+
+    /// <summary>
+    /// Shift+click on a place: opens or closes its game window with the game's own command (as your
+    /// keybind would). Opening it also switches the place on in the list, so its items show at once.
+    /// Not during a run: closing a window it works from would break it.
+    /// </summary>
+    private void OpenPlaceWindow(Places place)
+    {
+        if (runner.Running || PlaceWindow(place) is not { } window) return;
+        var opening = GameUi.WindowId(window.Windows) == 0;
+        Services.Framework.RunOnFrameworkThread(() => GameUi.SendCommand(window.Command));
+        if (opening && (config.ShownPlaces & place) == 0)
+        {
+            config.ShownPlaces |= place;
+            config.Save();
+        }
+    }
+
+    /// <summary>
+    /// A place button's tooltip: what a click, Ctrl+click and Shift+click do. While Ctrl or Shift is held,
+    /// that one is said first ("Ctrl+click: show only your bags").
+    /// </summary>
     private string PlaceTooltip(Places place, bool available)
     {
         if (place == Places.All) return "Show every place.";
+        if (place == Places.Retainer && !available)
+            return "Talk to a retainer at a summoning bell to show its items.\nShift+click can't open a retainer.";
+
+        var io = ImGui.GetIO();
+        var shiftLine = PlaceWindow(place) is not { } window
+            ? "Shift+click can't open a retainer: talk to one at a summoning bell."
+            : runner.Running
+                ? $"Shift+click opens or closes {window.Name}, but not during a run."
+                : $"Shift+click to {(GameUi.WindowId(window.Windows) != 0 ? "close" : "open")} {window.Name}.";
         if (!available)
-        {
-            return place == Places.Retainer
-                ? "Talk to a retainer at a summoning bell to show its items."
-                : "Open your saddlebag to show its items.";
-        }
+            return io.KeyShift && !runner.Running ? "Shift+click: open your saddlebag" : $"Open your saddlebag to show its items.\n{shiftLine}";
+
         var what = place switch
         {
             Places.Bags => "your bags",
@@ -370,9 +410,12 @@ public sealed class MainWindow : Window
             Places.Retainer => $"{retainer?.Name ?? "the retainer"}'s items",
             _ => "your saddlebag",
         };
-        return ImGui.GetIO().KeyCtrl
-            ? $"Ctrl+click: show only {what}"
-            : $"Click to show or hide {what}.\nCtrl+click to show only {what}.";
+        var click = $"Click to show or hide {what}.";
+        var ctrl = $"Ctrl+click to show only {what}.";
+        if (io.KeyCtrl) return $"Ctrl+click: show only {what}\n{click}\n{shiftLine}";
+        if (io.KeyShift && PlaceWindow(place) != null && !runner.Running)
+            return $"{shiftLine.Replace("Shift+click to ", "Shift+click: ").TrimEnd('.')}\n{click}\n{ctrl}";
+        return $"{click}\n{ctrl}\n{shiftLine}";
     }
 
     /// <summary>
