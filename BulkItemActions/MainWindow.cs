@@ -75,6 +75,9 @@ public sealed class MainWindow : Window
     private bool saddlebagOpen;
     private DateTime lastScan;
     private string search = string.Empty;
+    /// <summary>The Categories popup's search, and whether the popup has just been opened (to reset and focus it).</summary>
+    private string categorySearch = string.Empty;
+    private bool categoriesOpened;
     private string? startError;
     private bool openDiscardPopup;
     /// <summary>The selection's size when the error was shown: picking items clears an old error.</summary>
@@ -326,7 +329,11 @@ public sealed class MainWindow : Window
         }
 
         ImGui.SameLine();
-        if (ImGui.Button("Categories")) ImGui.OpenPopup(CategoriesPopup);
+        if (ImGui.Button("Categories"))
+        {
+            ImGui.OpenPopup(CategoriesPopup);
+            categoriesOpened = true;
+        }
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Select whole item types at once");
         DrawCategoriesPopup(shown);
 
@@ -419,37 +426,62 @@ public sealed class MainWindow : Window
     }
 
     /// <summary>
-    /// The Categories popup: every item type in the list as it's filtered now, each with a box that
-    /// selects (or clears) all of it, and its count. Clicking the name works like the box.
+    /// The Categories popup: a search field (its hint says what the popup is for), then "All" (every type
+    /// that matches the search), then each matching item type, each with a box that selects (or clears)
+    /// all of it, and its count. Clicking a name works like its box. Opens with the search empty and the
+    /// cursor in it.
     /// </summary>
     private void DrawCategoriesPopup(List<BagItem> shown)
     {
         using var popup = ImRaii.Popup(CategoriesPopup);
         if (!popup) return;
-        ImGui.TextColored(Palette.Muted, "Select whole item types from the list");
-        var groups = Groups(shown);
+        const float width = 300;
+
+        if (categoriesOpened)
+        {
+            categoriesOpened = false;
+            categorySearch = string.Empty;
+            ImGui.SetKeyboardFocusHere();
+        }
+        var clearWidth = IconButtonWidth(FontAwesomeIcon.Times);
+        ImGui.SetNextItemWidth(categorySearch.Length > 0 ? width - clearWidth - ImGui.GetStyle().ItemSpacing.X : width);
+        ImGui.InputTextWithHint("##categorySearch", "Select whole item types from the list", ref categorySearch, 64);
+        if (categorySearch.Length > 0)
+        {
+            ImGui.SameLine();
+            if (ImGuiComponents.IconButton(FontAwesomeIcon.Times)) categorySearch = string.Empty;
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip("Clear the search");
+        }
+
+        var words = categorySearch.Trim();
+        var groups = Groups(shown).Where(g => words.Length == 0 || g.Name.Contains(words, StringComparison.OrdinalIgnoreCase)).ToList();
         if (groups.Count == 0)
         {
-            ImGui.TextColored(Palette.Muted, "Nothing to show.");
+            ImGui.TextColored(Palette.Muted, shown.Count == 0 ? "Nothing to show." : "No item type matches.");
             return;
         }
         var protect = Protect;
         var rowHeight = ImGui.GetFrameHeightWithSpacing();
-        using var list = ImRaii.Child("##categoryList", new Vector2(300, Math.Min(360, groups.Count * rowHeight + 4)));
-        foreach (var (id, name, set) in groups)
+        using var list = ImRaii.Child("##categoryList", new Vector2(width, Math.Min(360, (groups.Count + 1) * rowHeight + 4)));
+        // "All": every type that matches the search, as one.
+        CategoryRow("all", "All", groups.SelectMany(g => g.Items).ToList(), protect);
+        foreach (var (id, name, set) in groups) CategoryRow(id.ToString(), name, set, protect);
+    }
+
+    /// <summary>One line of the Categories popup: a box, a name that works like it, and the count.</summary>
+    private void CategoryRow(string id, string name, List<BagItem> set, bool protect)
+    {
+        SelectAllBox($"##popCat{id}", set, protect);
+        ImGui.SameLine();
+        var (pickable, picked) = Picks(set, protect);
+        using (ImRaii.Disabled(runner.Running || pickable.Count == 0))
         {
-            SelectAllBox($"##popCat{id}", set, protect);
-            ImGui.SameLine();
-            var (pickable, picked) = Picks(set, protect);
-            using (ImRaii.Disabled(runner.Running || pickable.Count == 0))
-            {
-                if (ImGui.Selectable($"{name}##popName{id}", false, ImGuiSelectableFlags.DontClosePopups))
-                    SetAll(set, pickable, picked < pickable.Count);
-            }
-            var count = picked > 0 ? $"{picked} / {set.Count}" : $"{set.Count}";
-            ImGui.SameLine(ImGui.GetContentRegionMax().X - ImGui.CalcTextSize(count).X);
-            ImGui.TextColored(Palette.Muted, count);
+            if (ImGui.Selectable($"{name}##popName{id}", false, ImGuiSelectableFlags.DontClosePopups))
+                SetAll(set, pickable, picked < pickable.Count);
         }
+        var count = picked > 0 ? $"{picked} / {set.Count}" : $"{set.Count}";
+        ImGui.SameLine(ImGui.GetContentRegionMax().X - ImGui.CalcTextSize(count).X);
+        ImGui.TextColored(Palette.Muted, count);
     }
 
     // ---------------------------------------------------------------------------------------------
