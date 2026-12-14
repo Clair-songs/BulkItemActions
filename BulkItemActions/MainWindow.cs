@@ -282,43 +282,41 @@ public sealed class MainWindow : Window
         ImGui.CalcTextSize(label.Split("###")[0]).X + ImGui.GetStyle().FramePadding.X * 2;
 
     // ---------------------------------------------------------------------------------------------
-    // The search row: search, All / Bags / Armoury, Categories, and the filters.
+    // The search row: search, the places (All, Bags, Armoury, retainer, Saddlebag), Categories, and the filters.
 
     private void DrawSearchRow(List<BagItem> shown)
     {
         var spacing = ImGui.GetStyle().ItemSpacing.X;
-        // The retainer (by name) and the saddlebag can be picked only while their windows are open.
-        var scopes = new[]
+        // The retainer (by name) and the saddlebag can be switched only while their windows are open.
+        var places = new[]
         {
-            (ListScope.All, "All", true), (ListScope.Bags, "Bags", true), (ListScope.Armoury, "Armoury", true),
-            (ListScope.Retainer, retainer?.Name ?? "Retainer", retainer != null), (ListScope.Saddlebag, "Saddlebag", saddlebagOpen),
+            (Places.All, "All", true), (Places.Bags, "Bags", true), (Places.Armoury, "Armoury", true),
+            (Places.Retainer, retainer?.Name ?? "Retainer", retainer != null), (Places.Saddlebag, "Saddlebag", saddlebagOpen),
         };
-        var scopeWidth = scopes.Sum(sc => ButtonWidth(sc.Item2));
-        var current = Scope;
+        var scopeWidth = places.Sum(p => ButtonWidth(p.Item2));
         var categoriesWidth = ButtonWidth("Categories");
         var filterWidth = IconButtonWidth(FontAwesomeIcon.Filter);
 
         ImGui.SetNextItemWidth(Math.Max(120, ImGui.GetContentRegionAvail().X - scopeWidth - categoriesWidth - filterWidth - spacing * 3));
         ImGui.InputTextWithHint("##search", "Search", ref search, 64);
 
-        // All / Bags / Armoury / retainer / Saddlebag, side by side as one switch.
+        // The places, side by side: each one switches on and off by itself (lit: shown). All switches every
+        // place on, and is lit when every place that's open is.
         ImGui.SameLine();
+        var open = AvailablePlaces;
         using (ImRaii.PushStyle(ImGuiStyleVar.ItemSpacing, new Vector2(0, 0)))
         {
-            for (var n = 0; n < scopes.Length; n++)
+            for (var n = 0; n < places.Length; n++)
             {
-                var (scope, label, available) = scopes[n];
+                var (place, label, available) = places[n];
                 if (n > 0) ImGui.SameLine();
-                var on = current == scope;
+                var on = place == Places.All ? (config.ShownPlaces & open) == open : (config.ShownPlaces & place) != 0;
+                bool clicked;
                 using (ImRaii.Disabled(!available))
                 using (ImRaii.PushColor(ImGuiCol.Button, Palette.Pressed, on).Push(ImGuiCol.Text, Palette.Muted, !on))
-                {
-                    if (ImGui.Button($"{label}##scope") && !on)
-                    {
-                        config.Scope = scope;
-                        config.Save();
-                    }
-                }
+                    clicked = ImGui.Button($"{label}##place");
+                if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip(PlaceTooltip(place, available));
+                if (clicked) ClickPlace(place);
             }
         }
 
@@ -335,6 +333,46 @@ public sealed class MainWindow : Window
         }
         if (ImGui.IsItemHovered()) ImGui.SetTooltip(filtersOn > 0 ? $"Filters ({filtersOn} on)" : "Filters");
         DrawFiltersPopup();
+    }
+
+    /// <summary>The places that can show items now: bags and armoury chest, and a retainer or saddlebag if open.</summary>
+    private Places AvailablePlaces =>
+        Places.Bags | Places.Armoury | (retainer != null ? Places.Retainer : 0) | (saddlebagOpen ? Places.Saddlebag : 0);
+
+    /// <summary>
+    /// A click on a place: All switches every place on; Ctrl+click shows only that place; a plain click
+    /// switches it on or off, but never the last one on (the list would be empty).
+    /// </summary>
+    private void ClickPlace(Places place)
+    {
+        var next = place == Places.All ? Places.All
+            : ImGui.GetIO().KeyCtrl ? place
+            : config.ShownPlaces ^ place;
+        if (next == Places.None || next == config.ShownPlaces) return;
+        config.ShownPlaces = next;
+        config.Save();
+    }
+
+    /// <summary>A place button's tooltip: what a click does, and Ctrl+click (said first while Ctrl is held).</summary>
+    private string PlaceTooltip(Places place, bool available)
+    {
+        if (place == Places.All) return "Show every place.";
+        if (!available)
+        {
+            return place == Places.Retainer
+                ? "Talk to a retainer at a summoning bell to show its items."
+                : "Open your saddlebag to show its items.";
+        }
+        var what = place switch
+        {
+            Places.Bags => "your bags",
+            Places.Armoury => "the armoury chest",
+            Places.Retainer => $"{retainer?.Name ?? "the retainer"}'s items",
+            _ => "your saddlebag",
+        };
+        return ImGui.GetIO().KeyCtrl
+            ? $"Ctrl+click: show only {what}"
+            : $"Click to show or hide {what}.\nCtrl+click to show only {what}.";
     }
 
     /// <summary>
@@ -708,29 +746,13 @@ public sealed class MainWindow : Window
     /// <summary>Are gear-set items kept back for the current action?</summary>
     private bool Protect => config.ProtectGearSets && BulkActions.UsesItemUp(config.Action);
 
-    /// <summary>The switch's choice; All while the retainer or saddlebag it names isn't open.</summary>
-    private ListScope Scope => config.Scope switch
-    {
-        ListScope.Retainer when retainer == null => ListScope.All,
-        ListScope.Saddlebag when !saddlebagOpen => ListScope.All,
-        var s => s,
-    };
-
     private IEnumerable<BagItem> Shown()
     {
         var words = search.Trim();
-        var scope = Scope;
+        var shownPlaces = config.ShownPlaces;
         foreach (var i in items)
         {
-            var inScope = scope switch
-            {
-                ListScope.Bags => Bags.IsBag(i.Container),
-                ListScope.Armoury => Bags.IsArmoury(i.Container),
-                ListScope.Retainer => Bags.IsRetainer(i.Container),
-                ListScope.Saddlebag => Bags.IsSaddlebag(i.Container),
-                _ => true,
-            };
-            if (!inScope) continue;
+            if ((shownPlaces & PlaceOf(i.Container)) == 0) continue;
             if (config.OnlyApplicable && !BulkActions.AppliesTo(config.Action, i)) continue;
             if (config.MinItemLevel > 0 && i.Info.ItemLevel < config.MinItemLevel) continue;
             if (config.MaxItemLevel > 0 && i.Info.ItemLevel > config.MaxItemLevel) continue;
@@ -789,7 +811,14 @@ public sealed class MainWindow : Window
             .Select(g => (g.Key, g.First().Info.Category, g.ToList()))
             .ToList();
 
-    /// <summary>Why the list is empty: a move's retainer or saddlebag isn't open, or nothing matches.</summary>
+    /// <summary>The place a container belongs to.</summary>
+    private static Places PlaceOf(FFXIVClientStructs.FFXIV.Client.Game.InventoryType t) =>
+        Bags.IsBag(t) ? Places.Bags : Bags.IsArmoury(t) ? Places.Armoury : Bags.IsRetainer(t) ? Places.Retainer : Places.Saddlebag;
+
+    /// <summary>
+    /// Why the list is empty: a move's retainer or saddlebag isn't open, every place switched on is shut,
+    /// or nothing matches.
+    /// </summary>
     private string EmptyListText()
     {
         var from = BulkActions.From(config.Action);
@@ -797,6 +826,8 @@ public sealed class MainWindow : Window
             return "Talk to a retainer at a summoning bell to see its items here.";
         if (config.Action != BulkActionKind.MenuEntry && from == Storage.Saddlebag && !saddlebagOpen)
             return "Open your saddlebag to see its items here.";
+        if ((config.ShownPlaces & AvailablePlaces) == 0)
+            return "The places switched on aren't open. Switch on Bags or Armoury above.";
         return items.Count == 0 ? "Your bags and armoury chest are empty." : "Nothing matches the search and filters.";
     }
 

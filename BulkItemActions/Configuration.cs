@@ -5,10 +5,19 @@ using Newtonsoft.Json;
 
 namespace BulkItemActions;
 
-/// <summary>
-/// Which items the list shows: all of them, or only your bags, armoury chest, the open retainer or your
-/// saddlebag. Stored as a number, so new ones go at the end.
-/// </summary>
+/// <summary>The places the list shows items from, each switched on or off by itself.</summary>
+[Flags]
+public enum Places
+{
+    None = 0,
+    Bags = 1,
+    Armoury = 2,
+    Retainer = 4,
+    Saddlebag = 8,
+    All = Bags | Armoury | Retainer | Saddlebag,
+}
+
+/// <summary>Version 2's single choice of what the list showed; read once by Migrate, then no longer saved.</summary>
 public enum ListScope
 {
     All,
@@ -22,7 +31,7 @@ public enum ListScope
 [Serializable]
 public sealed class Configuration : IPluginConfiguration
 {
-    public int Version { get; set; } = 2;
+    public int Version { get; set; } = 3;
 
     /// <summary>The action picked in the window.</summary>
     public BulkActionKind Action { get; set; } = BulkActionKind.Desynthesize;
@@ -59,7 +68,8 @@ public sealed class Configuration : IPluginConfiguration
         Math.Clamp(Pauses.TryGetValue(kind, out var p) ? p : kind == BulkActionKind.Discard ? 0f : DelaySeconds, 0f, 10f);
 
     // The list's filters.
-    public ListScope Scope { get; set; } = ListScope.All;
+    /// <summary>The places the list shows (a retainer's and the saddlebag's only while their windows are open).</summary>
+    public Places ShownPlaces { get; set; } = Places.All;
     public bool OnlyApplicable { get; set; } = true;
     public int MinItemLevel { get; set; }
     public int MaxItemLevel { get; set; }
@@ -82,23 +92,40 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>Open the window when you add an item from its menu.</summary>
     public bool OpenOnAdd { get; set; } = true;
 
-    // Version 1's two checkboxes, read once by Migrate and no longer saved.
+    // Older versions' settings, read once by Migrate and no longer saved: version 1's two checkboxes,
+    // version 2's single choice.
     [JsonProperty(NullValueHandling = NullValueHandling.Ignore)] public bool? ShowBags { get; set; }
     [JsonProperty(NullValueHandling = NullValueHandling.Ignore)] public bool? ShowArmoury { get; set; }
+    [JsonProperty(NullValueHandling = NullValueHandling.Ignore)] public ListScope? Scope { get; set; }
 
-    /// <summary>Brings older settings up to date (version 1's Bags and Armoury boxes become <see cref="Scope"/>).</summary>
+    /// <summary>
+    /// Brings older settings up to date: version 1's Bags and Armoury boxes, then version 2's single
+    /// choice, become <see cref="ShownPlaces"/>.
+    /// </summary>
     public void Migrate()
     {
-        if (Version >= 2) return;
-        Scope = (ShowBags ?? true, ShowArmoury ?? true) switch
+        if (Version >= 3) return;
+        if (Version < 2)
         {
-            (true, false) => ListScope.Bags,
-            (false, true) => ListScope.Armoury,
-            _ => ListScope.All,
+            Scope = (ShowBags ?? true, ShowArmoury ?? true) switch
+            {
+                (true, false) => ListScope.Bags,
+                (false, true) => ListScope.Armoury,
+                _ => ListScope.All,
+            };
+        }
+        ShownPlaces = Scope switch
+        {
+            ListScope.Bags => Places.Bags,
+            ListScope.Armoury => Places.Armoury,
+            ListScope.Retainer => Places.Retainer,
+            ListScope.Saddlebag => Places.Saddlebag,
+            _ => Places.All,
         };
         ShowBags = null;
         ShowArmoury = null;
-        Version = 2;
+        Scope = null;
+        Version = 3;
         Save();
     }
 
