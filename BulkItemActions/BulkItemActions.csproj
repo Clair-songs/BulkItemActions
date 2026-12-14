@@ -1,0 +1,24 @@
+<Project Sdk="Dalamud.NET.Sdk/15.0.0">
+  <!--
+    Dalamud.NET.Sdk sets the target framework, x64, nullable and unsafe code, and references Dalamud,
+    ImGui, Lumina and FFXIVClientStructs from your Dalamud install (%AppData%\XIVLauncher\addon\Hooks\dev).
+    DalamudPackager writes the manifest from BulkItemActions.json and, in Release, zips the plugin to
+    bin\x64\Release\BulkItemActions\latest.zip.
+  -->
+  <PropertyGroup>
+    <Version>0.1.14.0</Version>
+    <AssemblyName>BulkItemActions</AssemblyName>
+    <RootNamespace>BulkItemActions</RootNamespace>
+    <Description>Select many items in your bags and armoury chest, then desynthesize, discard, extract materia from, reduce, or run any item-menu entry on all of them.</Description>
+    <PackageLicenseExpression>AGPL-3.0-only</PackageLicenseExpression>
+    <PathMap>$(MSBuildProjectDirectory)=/_/BulkItemActions</PathMap>
+    <IsPackable>false</IsPackable>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <!-- Always bin\x64\<Configuration>: the path to give Dalamud as a dev plugin. -->
+    <OutputPath>bin\x64\$(Configuration)\</OutputPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Content Include="..\LICENSE" Link="LICENSE.txt" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+</Project>

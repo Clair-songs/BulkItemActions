@@ -1,0 +1,35 @@
+using System.Collections.Generic;
+using System.Linq;
+
+namespace BulkItemActions;
+
+/// <summary>The items picked for the next run (kept while the game runs, not saved: slots change).</summary>
+public sealed class Selection
+{
+    private readonly HashSet<ItemKey> keys = [];
+
+    public int Count => keys.Count;
+    public bool Contains(ItemKey key) => keys.Contains(key);
+    public void Add(ItemKey key) => keys.Add(key);
+    public void Remove(ItemKey key) => keys.Remove(key);
+    public void Clear() => keys.Clear();
+
+    /// <summary>Drops the picks that match (after a sort, which moves items to other slots).</summary>
+    public void ClearWhere(System.Func<ItemKey, bool> which) => keys.RemoveWhere(k => which(k));
+
+    public void Toggle(ItemKey key)
+    {
+        if (!keys.Remove(key)) keys.Add(key);
+    }
+
+    /// <summary>The selected items in the game's order (bags first, then the armoury chest).</summary>
+    public List<ItemKey> Ordered() => keys.OrderBy(k => (int)k.Container).ThenBy(k => k.Slot).ToList();
+
+    /// <summary>Drops picks whose slot no longer holds that item (it was used, moved or sorted).</summary>
+    public void Prune(IEnumerable<BagItem> present)
+    {
+        if (keys.Count == 0) return;
+        var now = present.Select(i => i.Key).ToHashSet();
+        keys.RemoveWhere(k => !now.Contains(k));
+    }
+}

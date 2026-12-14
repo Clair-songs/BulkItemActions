@@ -1,0 +1,512 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Dalamud.Game.ClientState.Conditions;
+using FFXIVClientStructs.FFXIV.Client.UI.Agent;
+
+namespace BulkItemActions;
+
+/// <summary>One line of a run's log: what happened to an item.</summary>
+public readonly record struct RunNote(string Item, string Text, bool Ok);
+
+/// <summary>
+/// Runs an action on the selected items, one at a time, from the framework update: opens the item's
+/// menu from the bag or armoury window, picks the entry, answers the dialog that follows, and waits for
+/// the item to change (gone, one fewer, or spiritbond reset) and the character to be free again.
+/// </summary>
+public sealed class Runner
+{
+    private enum Step
+    {
+        Next,
+        OpenWindow,
+        WaitFree,
+        WaitMenu,
+        FollowUp,
+    }
+
+    /// <summary>How long one item may take, from picking the entry to being done.</summary>
+    private static readonly TimeSpan ItemTimeout = TimeSpan.FromSeconds(20);
+    /// <summary>The least time between two clicks of ours (each window is also checked ready first).</summary>
+    private static readonly TimeSpan ClickGap = TimeSpan.FromMilliseconds(100);
+    /// <summary>How long a direct discard may take to ask its yes/no before we fall back to the menu.</summary>
+    private static readonly TimeSpan DirectDiscardWait = TimeSpan.FromSeconds(3);
+    private const int MaxFailuresInARow = 3;
+
+    private static readonly ConditionFlag[] BusyFlags =
+    {
+        ConditionFlag.Occupied, ConditionFlag.Occupied30, ConditionFlag.Occupied33, ConditionFlag.Occupied38,
+        ConditionFlag.Occupied39, ConditionFlag.OccupiedInEvent, ConditionFlag.OccupiedInQuestEvent,
+        ConditionFlag.OccupiedInCutSceneEvent, ConditionFlag.OccupiedSummoningBell, ConditionFlag.Casting,
+        ConditionFlag.Casting87, ConditionFlag.Crafting, ConditionFlag.ExecutingCraftingAction,
+        ConditionFlag.Gathering, ConditionFlag.ExecutingGatheringAction, ConditionFlag.BetweenAreas,
+        ConditionFlag.BetweenAreas51, ConditionFlag.WatchingCutscene, ConditionFlag.WatchingCutscene78,
+        ConditionFlag.Unconscious, ConditionFlag.LoggingOut,
+    };
+
+    private readonly Configuration config;
+    private readonly Selection selection;
+    private readonly LinkedList<(ItemKey Picked, ItemKey Now)> queue = new();
+    private readonly List<RunNote> notes = [];
+
+    private Step step;
+    private DateTime stepStart;
+    private DateTime waitUntil;
+    private DateTime lastClick;
+    private bool shownWindow;
+    /// <summary>
+    /// Discard goes straight to the game's discard (its "Discard?" box) without the item menu. Turned off
+    /// for the rest of the session if that ever fails to ask, and the menu is used instead.
+    /// </summary>
+    private bool directDiscard = true;
+    /// <summary>The current item was sent to the direct discard (not through its menu).</summary>
+    private bool viaDirect;
+    /// <summary>We've answered the current item's dialog (Yes, Desynthesize, Extract).</summary>
+    private bool answered;
+    private uint territory;
+    private int failuresInARow;
+
+    private BulkActionKind action;
+    private string label = string.Empty;
+    private bool pressYes;
+    private (ItemKey Picked, ItemKey Now) current;
+    private (uint ItemId, bool Hq, int Quantity, ushort Spiritbond) before;
+
+    public Runner(Configuration config, Selection selection)
+    {
+        this.config = config;
+        this.selection = selection;
+    }
+
+    public bool Running { get; private set; }
+    public int Total { get; private set; }
+    public int Done { get; private set; }
+    public int Skipped { get; private set; }
+    public string Status { get; private set; } = string.Empty;
+    public IReadOnlyList<RunNote> Notes => notes;
+    /// <summary>The item being worked on (so the list can mark it), or null.</summary>
+    public ItemKey? Working => Running && step != Step.Next ? current.Now : null;
+
+    /// <summary>Starts a run of the action on every selected item. Returns why it can't, or null.</summary>
+    public string? Start(BulkActionKind kind)
+    {
+        if (Running) return "A run is already in progress.";
+        if (!Services.ClientState.IsLoggedIn) return "Log in first.";
+        var label = BulkActions.Label(config, kind);
+        if (label.Length == 0) return "Type the menu entry's name first.";
+        var picks = selection.Ordered();
+        if (picks.Count == 0) return "Select some items first.";
+
+        action = kind;
+        this.label = label;
+        pressYes = BulkActions.PressesYes(kind, config);
+        queue.Clear();
+        notes.Clear();
+        foreach (var k in picks) queue.AddLast((k, k));
+        Total = picks.Count;
+        Done = 0;
+        Skipped = 0;
+        failuresInARow = 0;
+        territory = Services.ClientState.TerritoryType;
+        Running = true;
+        Go(Step.Next);
+        Status = $"Starting {BulkActions.Title(kind)} on {Total} item{(Total == 1 ? "" : "s")}.";
+        Services.Log.Information($"Bulk run: {BulkActions.Title(kind)} (menu entry \"{label}\") on {Total} item(s)");
+        return null;
+    }
+
+    public void Stop(string why = "Stopped.")
+    {
+        if (!Running) return;
+        Running = false;
+        // Leave nothing of ours half-open: the item menu we opened is closed; a yes/no box is left for you.
+        if (step is Step.WaitMenu && GameUi.IsOpen(Windows.ContextMenu)) Windows.MenuCancel();
+        Status = $"{why} {Summary()}";
+        Services.Log.Information($"Bulk run ended: {Status}");
+        Services.Chat.Print($"[Bulk Item Actions] {Status}");
+    }
+
+    /// <summary>
+    /// "3 done, 1 skipped, 2 not reached." The item being worked on when a run stops counts as not reached
+    /// (it's still selected); between items, the step is Next and nothing is in hand.
+    /// </summary>
+    private string Summary()
+    {
+        var notReached = queue.Count + (step != Step.Next ? 1 : 0);
+        return $"{Done} done" + (Skipped > 0 ? $", {Skipped} skipped" : "") + (notReached > 0 ? $", {notReached} not reached" : "") + ".";
+    }
+
+    private void Go(Step next)
+    {
+        step = next;
+        stepStart = DateTime.Now;
+        stepSerial++;
+    }
+
+    private TimeSpan InStep => DateTime.Now - stepStart;
+
+    private static bool Busy() => Services.Condition.Any(BusyFlags);
+
+    private static bool AnyDialogOpen() => Windows.Dialogs.Any(GameUi.IsOpen);
+
+    private void Note(ItemKey k, string text, bool ok)
+    {
+        notes.Add(new RunNote(Bags.Name(k), text, ok));
+        if (notes.Count > 200) notes.RemoveAt(0);
+        if (!ok) Services.Log.Warning($"Bulk run: {Bags.Name(k)}: {text}");
+    }
+
+    /// <summary>The most steps run in one frame (so an item done is followed by the next at once).</summary>
+    private const int StepsPerFrame = 6;
+
+    /// <summary>Counts every change of step, so a frame can tell whether a step moved on.</summary>
+    private int stepSerial;
+
+    /// <summary>
+    /// Called every frame. Runs steps for as long as they move straight on (finished item → next item →
+    /// send its discard) instead of one step per frame; stops at the first step that has to wait.
+    /// </summary>
+    public void Tick()
+    {
+        for (var i = 0; i < StepsPerFrame && Running; i++)
+        {
+            var serial = stepSerial;
+            RunStep();
+            if (stepSerial == serial) break;
+        }
+    }
+
+    private void RunStep()
+    {
+        if (!Running) return;
+        if (!Services.ClientState.IsLoggedIn)
+        {
+            Stop("You logged out.");
+            return;
+        }
+        if (Services.ClientState.TerritoryType != territory)
+        {
+            Stop("You changed zones.");
+            return;
+        }
+        if (Services.Condition[ConditionFlag.InCombat])
+        {
+            Stop("You're in combat.");
+            return;
+        }
+        if (DateTime.Now < waitUntil) return;
+
+        switch (step)
+        {
+            case Step.Next:
+                NextItem();
+                break;
+
+            case Step.OpenWindow:
+            {
+                if (OwnerWindow() != 0)
+                {
+                    Go(Step.WaitFree);
+                    break;
+                }
+                if (!shownWindow)
+                {
+                    shownWindow = true;
+                    GameUi.ShowAgent(Bags.IsBag(current.Now.Container) ? AgentId.Inventory : AgentId.ArmouryBoard);
+                }
+                if (InStep > TimeSpan.FromSeconds(5))
+                    Stop(Bags.IsBag(current.Now.Container) ? "Couldn't open your bags: open them and start again." : "Couldn't open the armoury chest: open it and start again.");
+                break;
+            }
+
+            case Step.WaitFree:
+            {
+                // The game's own bulk window, left open and idle after it finished: close it.
+                CloseIdleAutoWindow();
+                // An item menu still open after a second here opened late, after its item was given up on
+                // ("its menu didn't open"): close it rather than wait on it.
+                if (InStep > TimeSpan.FromSeconds(1) && GameUi.IsOpen(Windows.ContextMenu))
+                {
+                    Windows.MenuCancel();
+                    break;
+                }
+                if (Busy() || AnyDialogOpen())
+                {
+                    if (InStep > TimeSpan.FromSeconds(20)) Stop("The game stayed busy for 20 seconds (a window or an action was in the way).");
+                    break;
+                }
+                // The item may have moved while we waited.
+                if (Bags.Resolve(current.Picked, Taken(), ExactSlotOnly) is not { } now)
+                {
+                    Skip(Gone);
+                    break;
+                }
+                current.Now = now;
+                answered = false;
+                before = Bags.Peek(now.Container, now.Slot)!.Value;
+                var owner = OwnerWindow();
+                if (owner == 0)
+                {
+                    shownWindow = false;
+                    Go(Step.OpenWindow);
+                    break;
+                }
+                Status = $"{BulkActions.Title(action)}: {Bags.Name(now)} ({Done + Skipped + 1} of {Total})";
+                viaDirect = action == BulkActionKind.Discard && directDiscard && GameUi.DiscardItem(now.Container, now.Slot, owner);
+                if (viaDirect)
+                {
+                    // Nothing else was open when we sent it, so the yes/no that comes is the discard's:
+                    // press Yes as soon as it's ready (the gap only spaces out our own clicks).
+                    lastClick = DateTime.MinValue;
+                    Go(Step.FollowUp);
+                    break;
+                }
+                lastClick = DateTime.Now;
+                GameUi.OpenItemMenu(now.Container, now.Slot, owner);
+                Go(Step.WaitMenu);
+                break;
+            }
+
+            case Step.WaitMenu:
+            {
+                var entries = GameUi.MenuEntries();
+                if (entries == null)
+                {
+                    if (InStep > TimeSpan.FromSeconds(3)) Fail("its menu didn't open.");
+                    break;
+                }
+                if (DateTime.Now - lastClick < ClickGap) break;
+                var index = entries.FindIndex(e => string.Equals(e, label, StringComparison.OrdinalIgnoreCase));
+                if (index < 0)
+                {
+                    Windows.MenuCancel();
+                    Services.Log.Debug($"Bulk run: menu of {Bags.Name(current.Now)}: {string.Join(" | ", entries)}");
+                    Skip($"its menu has no “{label}” entry (it has: {string.Join(", ", entries.Where(e => e.Length > 0))}).");
+                    break;
+                }
+                Windows.MenuChoose(index);
+                lastClick = DateTime.Now;
+                Go(Step.FollowUp);
+                break;
+            }
+
+            case Step.FollowUp:
+                FollowUp();
+                break;
+        }
+    }
+
+    private void NextItem()
+    {
+        if (queue.Count == 0)
+        {
+            Running = false;
+            Status = $"Finished. {Summary()}";
+            Services.Chat.Print($"[Bulk Item Actions] {BulkActions.Title(action)}: {Status}");
+            return;
+        }
+        current = queue.First!.Value;
+        queue.RemoveFirst();
+
+        if (Bags.Resolve(current.Picked, Taken(), ExactSlotOnly) is not { } now)
+        {
+            Skip(Gone);
+            return;
+        }
+        current.Now = now;
+        var info = Bags.Info(now.ItemId);
+        if (config.ProtectGearSets && BulkActions.UsesItemUp(action) && Bags.GearSetItems().Contains(now.ItemId))
+        {
+            Skip("it's saved in a gear set (turn off “Skip gear-set items” to include it).");
+            return;
+        }
+        if (action == BulkActionKind.Discard && info.Indisposable)
+        {
+            Skip("the game won't let it be discarded.");
+            return;
+        }
+        shownWindow = false;
+        Go(OwnerWindow() != 0 ? Step.WaitFree : Step.OpenWindow);
+    }
+
+    private void FollowUp()
+    {
+        var clickReady = DateTime.Now - lastClick >= ClickGap;
+
+        // Answer what the entry opened.
+        if (clickReady)
+        {
+            if (action == BulkActionKind.Desynthesize && GameUi.IsOpen(Windows.SalvageDialog))
+            {
+                Windows.Desynthesize();
+                Answered();
+                return;
+            }
+            if (action == BulkActionKind.ExtractMateria && GameUi.IsOpen(Windows.MaterializeDialog))
+            {
+                Windows.Extract();
+                Answered();
+                return;
+            }
+            if (pressYes && GameUi.IsOpen(Windows.YesNo))
+            {
+                Windows.Yes();
+                Answered();
+                return;
+            }
+            if (GameUi.IsOpen(Windows.SalvageResult))
+            {
+                GameUi.Close(Windows.SalvageResult);
+                Clicked();
+                return;
+            }
+            if (GameUi.IsOpen(Windows.PurifyResult))
+            {
+                GameUi.Close(Windows.PurifyResult);
+                Clicked();
+                return;
+            }
+            // The game's own bulk desynthesis/reduction window (its checkbox was on): it works through
+            // the stack itself; once it's idle and the item changed, close it and carry on.
+            if (Changed() && CloseIdleAutoWindow())
+            {
+                Clicked();
+                return;
+            }
+        }
+
+        // The direct discard never asked: use the item menu from now on, and try this item again that way.
+        // (Not once we've pressed Yes: then the server is just slow, and the item will go.)
+        if (viaDirect && !answered && InStep > DirectDiscardWait && !GameUi.IsOpen(Windows.YesNo) && !Changed())
+        {
+            directDiscard = false;
+            viaDirect = false;
+            Services.Log.Warning("Bulk run: the direct discard didn't ask its yes/no; using the item menu instead from now on.");
+            Go(Step.WaitFree);
+            return;
+        }
+
+        var settled = !Busy() && !AnyDialogOpen();
+        if (settled && Changed())
+        {
+            Succeed();
+            return;
+        }
+        // A menu entry by name may do something that doesn't change the item (Try On, Link, ...):
+        // done once its menu and any box are gone and the character is free.
+        if (action == BulkActionKind.MenuEntry && settled && InStep > TimeSpan.FromSeconds(1))
+        {
+            Succeed();
+            return;
+        }
+        // A menu entry's yes/no that you answer yourself ("Press Yes" off): wait for you, however long.
+        if (!pressYes && GameUi.IsOpen(Windows.YesNo))
+        {
+            Status = $"{BulkActions.Title(action)}: {Bags.Name(current.Now)}: answer the game's yes/no box.";
+            return;
+        }
+        if (InStep > ItemTimeout)
+        {
+            var open = string.Join(", ", Windows.Dialogs.Where(GameUi.IsOpen));
+            if (GameUi.IsOpen(Windows.ContextMenu)) Windows.MenuCancel();
+            if (pressYes && GameUi.IsOpen(Windows.YesNo)) Windows.No();
+            Fail(open.Length > 0 ? $"nothing happened in {ItemTimeout.TotalSeconds:0} seconds (still open: {open})." : $"nothing happened in {ItemTimeout.TotalSeconds:0} seconds.");
+        }
+    }
+
+    private void Clicked() => lastClick = DateTime.Now;
+
+    /// <summary>
+    /// Closes the game's own bulk desynthesis or reduction window once it has sat idle in this step for 2
+    /// seconds (it finished, or it's waiting on its End button). Returns whether one was closed.
+    /// </summary>
+    private bool CloseIdleAutoWindow()
+    {
+        if (Busy() || InStep <= TimeSpan.FromSeconds(2)) return false;
+        foreach (var auto in new[] { Windows.SalvageAuto, Windows.PurifyAuto })
+        {
+            if (!GameUi.IsOpen(auto)) continue;
+            GameUi.Close(auto);
+            return true;
+        }
+        return false;
+    }
+
+    private void Answered()
+    {
+        lastClick = DateTime.Now;
+        answered = true;
+    }
+
+    /// <summary>
+    /// For actions that use the item up, a picked item that's left its slot is skipped, not looked for
+    /// elsewhere: another copy there may be one you didn't pick (a different stack, other materia).
+    /// </summary>
+    private bool ExactSlotOnly => BulkActions.UsesItemUp(action);
+
+    private string Gone => ExactSlotOnly
+        ? "it's no longer in the slot you selected it from (it was used, moved or sorted). Select it again."
+        : "it's no longer there (it was used, moved or sold).";
+
+    /// <summary>Has the item changed since the entry was picked (gone, other item, fewer, or spiritbond spent)?</summary>
+    private bool Changed()
+    {
+        var now = Bags.Peek(current.Now.Container, current.Now.Slot);
+        if (now is not { } n) return true;
+        if (n.ItemId != before.ItemId || n.Hq != before.Hq) return true;
+        if (n.Quantity < before.Quantity) return true;
+        return action == BulkActionKind.ExtractMateria && n.Spiritbond < before.Spiritbond;
+    }
+
+    private void Succeed()
+    {
+        failuresInARow = 0;
+        var left = Bags.Peek(current.Now.Container, current.Now.Slot);
+        var sameStill = left is { } l && l.ItemId == before.ItemId && l.Hq == before.Hq;
+        // Whole stacks: the same item goes again while some are left.
+        if (config.WholeStacks && BulkActions.OneAtATime(action) && sameStill)
+        {
+            queue.AddFirst((current.Now, current.Now));
+            if (current.Picked != current.Now) selection.Remove(current.Picked);
+        }
+        else
+        {
+            Done++;
+            Note(current.Now, "done.", true);
+            selection.Remove(current.Picked);
+            selection.Remove(current.Now);
+        }
+        waitUntil = DateTime.Now + TimeSpan.FromSeconds(config.PauseFor(action));
+        Go(Step.Next);
+    }
+
+    private void Skip(string why)
+    {
+        Skipped++;
+        Note(current.Picked, why, false);
+        selection.Remove(current.Picked);
+        Go(Step.Next);
+    }
+
+    private void Fail(string why)
+    {
+        Skipped++;
+        Note(current.Now, why, false);
+        failuresInARow++;
+        // This item is dealt with (skipped) before any stop, so the summary doesn't count it again.
+        Go(Step.Next);
+        if (failuresInARow >= MaxFailuresInARow)
+        {
+            Stop($"{MaxFailuresInARow} items in a row failed (the last: {why.TrimEnd('.')}).");
+            return;
+        }
+        waitUntil = DateTime.Now + TimeSpan.FromSeconds(1);
+    }
+
+    /// <summary>The slots other queued items point at (so one isn't taken for another when items moved).</summary>
+    private HashSet<ItemKey> Taken() => queue.Select(q => q.Now).ToHashSet();
+
+    /// <summary>The window the current item's menu opens from (its bag or armoury window), or 0 if it's shut.</summary>
+    private uint OwnerWindow() =>
+        GameUi.WindowId(Bags.IsBag(current.Now.Container) ? Windows.BagWindows : Windows.ArmouryWindows);
+}
