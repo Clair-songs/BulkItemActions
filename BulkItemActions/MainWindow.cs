@@ -247,7 +247,7 @@ public sealed class MainWindow : Window
         }
 
         // What's open for moves: the retainer you're talking to, your saddlebag (or, for a move, neither).
-        var open = retainer is { } r ? $"Retainer {r.Name} open" : saddlebagOpen ? "Saddlebag open" : null;
+        var open = retainer is { } r ? $"Retainer open: {r.Name}" : saddlebagOpen ? "Saddlebag open" : null;
         if (open != null || BulkActions.IsMove(config.Action))
         {
             ImGui.SameLine();

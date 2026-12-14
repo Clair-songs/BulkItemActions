@@ -123,8 +123,8 @@ public sealed class Runner
                 Storage.Saddlebag => "in your saddlebag",
                 _ => "in your bags or armoury chest",
             };
-            return $"{elsewhere} of the selected items {(elsewhere == 1 ? "isn't" : "aren't")} {place}, " +
-                   $"where {BulkActions.Title(kind)} takes items from. Deselect {(elsewhere == 1 ? "it" : "them")} first.";
+            return $"{elsewhere} of the selected items {(elsewhere == 1 ? "isn't" : "aren't")} {place}, and " +
+                   $"{BulkActions.Title(kind)} only takes items from there. Deselect {(elsewhere == 1 ? "it" : "them")} first.";
         }
         return BulkActions.IsMove(kind) ? RoomProblem(kind, picks) : null;
     }
@@ -151,8 +151,8 @@ public sealed class Runner
         var free = Bags.FreeSlots(to);
         if (picks.Count <= free) return null;
         var where = to == Storage.Carried ? "your bags have" : $"{holder} {has}";
-        return $"Not enough room: {picks.Count} items need {picks.Count} free slots, and {where} {free}. " +
-               $"Deselect {picks.Count - free} or make room first.";
+        var need = picks.Count == 1 ? "1 item needs 1 free slot" : $"{picks.Count} items need {picks.Count} free slots";
+        return $"Not enough room: {need}, and {where} {free}. Deselect {picks.Count - free} or make room first.";
     }
 
     /// <summary>Starts a run of the action on every selected item. Returns why it can't, or null.</summary>
