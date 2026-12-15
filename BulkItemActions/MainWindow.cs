@@ -1163,14 +1163,16 @@ public sealed class MainWindow : Window
             if (d.EquipLevel > 0)
                 ImGui.TextColored(Palette.Muted, d.Jobs.Length > 0 ? $"Lv. {d.EquipLevel} · {d.Jobs}" : $"Lv. {d.EquipLevel}");
 
+            // Stats, then melded materia, in tables. The card's wrap edge is measured from its left side, so
+            // in a table's right-hand columns it would break every number into single characters: no
+            // wrapping in these two.
+            ImGui.PushTextWrapPos(-1);
+
             // Stats, two to a line: name (muted) and value.
             var stats = Bags.Stats(i.Key.ItemId, i.Key.Hq);
             if (stats.Count > 0)
             {
                 ImGui.Separator();
-                // The card's wrap edge is measured from its left side, so in the right-hand columns it
-                // would break every number into single characters: no wrapping in here.
-                ImGui.PushTextWrapPos(-1);
                 using (var table = ImRaii.Table("##stats", 4, ImGuiTableFlags.SizingFixedFit, new Vector2(width, 0)))
                 {
                     if (table)
@@ -1188,7 +1190,6 @@ public sealed class MainWindow : Window
                         }
                     }
                 }
-                ImGui.PopTextWrapPos();
             }
 
             // Melded materia, one per line with what it adds, then any empty slots.
@@ -1198,7 +1199,6 @@ public sealed class MainWindow : Window
                 ImGui.TextColored(Palette.Muted, i.Materia.Length > d.MateriaSlots
                     ? $"Materia · {i.Materia.Length} melded, {i.Materia.Length - d.MateriaSlots} by advanced melding"
                     : $"Materia · {i.Materia.Length} of {d.MateriaSlots} slot{(d.MateriaSlots == 1 ? "" : "s")} filled");
-                ImGui.PushTextWrapPos(-1);
                 using (var table = ImRaii.Table("##materia", 2, ImGuiTableFlags.SizingFixedFit, new Vector2(width, 0)))
                 {
                     if (table)
@@ -1227,8 +1227,9 @@ public sealed class MainWindow : Window
                         }
                     }
                 }
-                ImGui.PopTextWrapPos();
             }
+
+            ImGui.PopTextWrapPos();
 
             if (d.Description.Length > 0)
             {
