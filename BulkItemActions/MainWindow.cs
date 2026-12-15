@@ -1137,21 +1137,27 @@ public sealed class MainWindow : Window
             if (stats.Count > 0)
             {
                 ImGui.Separator();
-                using var table = ImRaii.Table("##stats", 4, ImGuiTableFlags.SizingFixedFit, new Vector2(width, 0));
-                if (table)
+                // The card's wrap edge is measured from its left side, so in the right-hand columns it
+                // would break every number into single characters: no wrapping in here.
+                ImGui.PushTextWrapPos(-1);
+                using (var table = ImRaii.Table("##stats", 4, ImGuiTableFlags.SizingFixedFit, new Vector2(width, 0)))
                 {
-                    ImGui.TableSetupColumn("##n1", ImGuiTableColumnFlags.WidthStretch);
-                    ImGui.TableSetupColumn("##v1", ImGuiTableColumnFlags.WidthFixed);
-                    ImGui.TableSetupColumn("##n2", ImGuiTableColumnFlags.WidthStretch);
-                    ImGui.TableSetupColumn("##v2", ImGuiTableColumnFlags.WidthFixed);
-                    foreach (var (statName, value) in stats)
+                    if (table)
                     {
-                        ImGui.TableNextColumn();
-                        ImGui.TextColored(Palette.Muted, statName);
-                        ImGui.TableNextColumn();
-                        ImGui.TextUnformatted(value);
+                        ImGui.TableSetupColumn("##n1", ImGuiTableColumnFlags.WidthStretch);
+                        ImGui.TableSetupColumn("##v1", ImGuiTableColumnFlags.WidthFixed);
+                        ImGui.TableSetupColumn("##n2", ImGuiTableColumnFlags.WidthStretch);
+                        ImGui.TableSetupColumn("##v2", ImGuiTableColumnFlags.WidthFixed);
+                        foreach (var (statName, value) in stats)
+                        {
+                            ImGui.TableNextColumn();
+                            ImGui.TextColored(Palette.Muted, statName);
+                            ImGui.TableNextColumn();
+                            ImGui.TextUnformatted(value);
+                        }
                     }
                 }
+                ImGui.PopTextWrapPos();
             }
 
             if (d.Description.Length > 0)
