@@ -1,0 +1,40 @@
+[
+  {
+    "Author": "Clair-songs",
+    "Name": "Bulk Item Actions",
+    "InternalName": "BulkItemActions",
+    "AssemblyVersion": "0.1.21.0",
+    "Description": "Testing release: this plugin is new and hasn't been tried much in game yet. Start with a few items, and keep anything you care about out of a Discard run.\n\nPick items from a list of your bags and armoury chest, grouped by item type (search, filter by item level, or select everything an action works on), or right-click an item and choose \"Add to Bulk Selection\". Then choose what to do with them: Desynthesize, Discard, Extract Materia, Aetherial Reduction, or any entry of the item menu by its name. While a retainer or your saddlebag is open, you can also entrust items to it or take them out in bulk; a move only starts if there's room for every item. The plugin opens each item's menu, picks the entry and answers the game's confirmation for you, one item at a time.\n\nItems saved in a gear set are skipped by default. Discarding asks you once more before it starts, and a run stops if you enter combat or change zones. You can also sort your bags and armoury chest from the window. Open it with /bulkitems.",
+    "Punchline": "Select many items in your bags and armoury chest, then desynthesize, discard, extract materia from, reduce, or run any item-menu entry on all of them.",
+    "ApplicableVersion": "any",
+    "RepoUrl": "https://github.com/Clair-songs/BulkItemActions",
+    "Tags": [
+      "inventory",
+      "armoury",
+      "desynthesis",
+      "discard",
+      "materia",
+      "aetherial reduction",
+      "bulk",
+      "retainer",
+      "saddlebag"
+    ],
+    "CategoryTags": [
+      "utility"
+    ],
+    "DalamudApiLevel": 15,
+    "LoadRequiredState": 0,
+    "LoadSync": false,
+    "LoadPriority": 0,
+    "CanUnloadAsync": false,
+    "AcceptsFeedback": false,
+    "IsHide": false,
+    "IsTestingExclusive": false,
+    "DownloadCount": 0,
+    "LastUpdate": 1797297056,
+    "DownloadLinkInstall": "https://raw.githubusercontent.com/Clair-songs/BulkItemActions/main/plugins/BulkItemActions/latest.zip",
+    "DownloadLinkUpdate": "https://raw.githubusercontent.com/Clair-songs/BulkItemActions/main/plugins/BulkItemActions/latest.zip",
+    "DownloadLinkTesting": "https://raw.githubusercontent.com/Clair-songs/BulkItemActions/main/plugins/BulkItemActions/latest.zip",
+    "Changelog": "First public release (testing). Bulk desynthesize, discard, extract materia, aetherial reduction or any item-menu entry; bulk moves to and from a retainer or your saddlebag; Categories list with search; sort your bags and armoury chest."
+  }
+]
