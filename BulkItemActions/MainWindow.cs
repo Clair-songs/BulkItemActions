@@ -1109,7 +1109,7 @@ public sealed class MainWindow : Window
 
     /// <summary>
     /// The card shown while you hover an item's icon or name: its icon, name and type, the level and jobs
-    /// to wear it, its stats, its description, tags for what you can do with it (green), what to watch (amber) and whether
+    /// to wear it, its stats, its melded materia, its description, tags for what you can do with it (green), what to watch (amber) and whether
     /// the chosen action works on it (red if not), then where it is, how many and its vendor price.
     /// </summary>
     private void ItemCard(BagItem i)
@@ -1185,6 +1185,45 @@ public sealed class MainWindow : Window
                             ImGui.TextColored(Palette.Muted, statName);
                             ImGui.TableNextColumn();
                             ImGui.TextUnformatted(value);
+                        }
+                    }
+                }
+                ImGui.PopTextWrapPos();
+            }
+
+            // Melded materia, one per line with what it adds, then any empty slots.
+            if (i.Materia.Length > 0 || d.MateriaSlots > 0)
+            {
+                ImGui.Separator();
+                ImGui.TextColored(Palette.Muted, i.Materia.Length > d.MateriaSlots
+                    ? $"Materia · {i.Materia.Length} melded, {i.Materia.Length - d.MateriaSlots} by advanced melding"
+                    : $"Materia · {i.Materia.Length} of {d.MateriaSlots} slot{(d.MateriaSlots == 1 ? "" : "s")} filled");
+                ImGui.PushTextWrapPos(-1);
+                using (var table = ImRaii.Table("##materia", 2, ImGuiTableFlags.SizingFixedFit, new Vector2(width, 0)))
+                {
+                    if (table)
+                    {
+                        ImGui.TableSetupColumn("##name", ImGuiTableColumnFlags.WidthStretch);
+                        ImGui.TableSetupColumn("##bonus", ImGuiTableColumnFlags.WidthFixed);
+                        var small = new Vector2(ImGui.GetTextLineHeight());
+                        foreach (var m in i.Materia)
+                        {
+                            var (materiaName, icon, bonus) = Bags.MateriaInfo(m);
+                            ImGui.TableNextColumn();
+                            if (icon != 0)
+                            {
+                                ImGui.Image(Services.Textures.GetFromGameIcon(new GameIconLookup(icon)).GetWrapOrEmpty().Handle, small);
+                                ImGui.SameLine();
+                            }
+                            ImGui.TextUnformatted(materiaName);
+                            ImGui.TableNextColumn();
+                            ImGui.TextColored(Palette.Success, bonus);
+                        }
+                        for (var n = i.Materia.Length; n < d.MateriaSlots; n++)
+                        {
+                            ImGui.TableNextColumn();
+                            ImGui.TextColored(Palette.Muted, "Empty slot");
+                            ImGui.TableNextColumn();
                         }
                     }
                 }

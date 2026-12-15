@@ -23,8 +23,11 @@ public sealed record ItemInfo(
     bool Untradable, bool Unique, bool Collectable, uint CategoryId, string Category, int CategoryOrder,
     byte Rarity);
 
+/// <summary>A materia melded into an item: its row in the Materia sheet and its grade (0 = I).</summary>
+public readonly record struct Melded(ushort Id, byte Grade);
+
 /// <summary>More of the item sheet's facts, for an item's hover card (read only when it's shown).</summary>
-public sealed record ItemDetails(string Description, byte EquipLevel, string Jobs, uint SellPrice, bool OnMarket);
+public sealed record ItemDetails(string Description, byte EquipLevel, string Jobs, uint SellPrice, bool OnMarket, byte MateriaSlots);
 
 /// <summary>Where items are kept: on you (bags and armoury chest), with the open retainer, or in your saddlebag.</summary>
 public enum Storage
@@ -35,7 +38,7 @@ public enum Storage
 }
 
 /// <summary>An item in your bags, armoury chest, or an open retainer or saddlebag, as the list shows it.</summary>
-public sealed record BagItem(ItemKey Key, int Quantity, ushort Spiritbond, ItemInfo Info, bool InGearSet)
+public sealed record BagItem(ItemKey Key, int Quantity, ushort Spiritbond, ItemInfo Info, bool InGearSet, Melded[] Materia)
 {
     public InventoryType Container => Key.Container;
     public int Slot => Key.Slot;
@@ -169,7 +172,7 @@ public static unsafe class Bags
 
     /// <summary>
     /// An item's description, the level and jobs to wear it (0 and empty for what isn't worn), its vendor
-    /// price and whether it's on the market board (cached).
+    /// price, whether it's on the market board and its materia slots (cached).
     /// </summary>
     public static ItemDetails Details(uint itemId)
     {
@@ -179,8 +182,8 @@ public static unsafe class Bags
                 row.Description.ExtractText().Trim(),
                 row.EquipSlotCategory.RowId > 0 ? row.LevelEquip : (byte)0,
                 row.EquipSlotCategory.RowId > 0 ? row.ClassJobCategory.ValueNullable?.Name.ExtractText() ?? string.Empty : string.Empty,
-                row.PriceLow, row.ItemSearchCategory.RowId > 0)
-            : new ItemDetails(string.Empty, 0, string.Empty, 0, false);
+                row.PriceLow, row.ItemSearchCategory.RowId > 0, row.MateriaSlotCount)
+            : new ItemDetails(string.Empty, 0, string.Empty, 0, false, 0);
         details[itemId] = d;
         return d;
     }
@@ -253,6 +256,38 @@ public static unsafe class Bags
         return list;
     }
 
+    /// <summary>The materia melded into an item, in slot order (none for most items).</summary>
+    private static Melded[] Materia(InventoryItem* item)
+    {
+        var count = item->GetMateriaCount();
+        if (count == 0) return [];
+        var melded = new List<Melded>(count);
+        for (byte n = 0; n < 5; n++)
+        {
+            var id = item->GetMateriaId(n);
+            if (id != 0) melded.Add(new Melded(id, item->GetMateriaGrade(n)));
+        }
+        return melded.ToArray();
+    }
+
+    private static readonly Dictionary<Melded, (string Name, uint Icon, string Bonus)> materiaInfo = [];
+
+    /// <summary>A melded materia's name, icon and what it adds ("Control +36") (cached).</summary>
+    public static (string Name, uint Icon, string Bonus) MateriaInfo(Melded m)
+    {
+        if (materiaInfo.TryGetValue(m, out var info)) return info;
+        info = ($"Materia #{m.Id}", 0, string.Empty);
+        if (Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Materia>().TryGetRow(m.Id, out var row) && m.Grade < row.Item.Count)
+        {
+            var item = row.Item[m.Grade].ValueNullable;
+            var stat = row.BaseParam.ValueNullable?.Name.ExtractText() ?? string.Empty;
+            info = (item?.Name.ExtractText() ?? info.Name, item?.Icon ?? 0,
+                    stat.Length > 0 && m.Grade < row.Value.Count ? $"{stat} +{row.Value[m.Grade]}" : string.Empty);
+        }
+        materiaInfo[m] = info;
+        return info;
+    }
+
     /// <summary>An item's name for messages, with "(HQ)" for high quality.</summary>
     public static string Name(ItemKey k) => Info(k.ItemId).Name + (k.Hq ? " (HQ)" : "");
 
@@ -297,7 +332,7 @@ public static unsafe class Bags
                 if (id == 0) continue;
                 list.Add(new BagItem(
                     new ItemKey(t, i, id, item->IsHighQuality()), (int)item->GetQuantity(),
-                    item->GetSpiritbondOrCollectability(), Info(id), gearSets.Contains(id)));
+                    item->GetSpiritbondOrCollectability(), Info(id), gearSets.Contains(id), Materia(item)));
             }
         }
         return list;
