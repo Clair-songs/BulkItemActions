@@ -1106,7 +1106,7 @@ public sealed class MainWindow : Window
 
     /// <summary>
     /// The card shown while you hover an item's icon or name: its icon, name and type, the level and jobs
-    /// to wear it, its description, tags for what you can do with it (green), what to watch (amber) and whether
+    /// to wear it, its stats, its description, tags for what you can do with it (green), what to watch (amber) and whether
     /// the chosen action works on it (red if not), then where it is, how many and its vendor price.
     /// </summary>
     private void ItemCard(BagItem i)
@@ -1131,6 +1131,28 @@ public sealed class MainWindow : Window
             }
             if (d.EquipLevel > 0)
                 ImGui.TextColored(Palette.Muted, d.Jobs.Length > 0 ? $"Lv. {d.EquipLevel} · {d.Jobs}" : $"Lv. {d.EquipLevel}");
+
+            // Stats, two to a line: name (muted) and value.
+            var stats = Bags.Stats(i.Key.ItemId, i.Key.Hq);
+            if (stats.Count > 0)
+            {
+                ImGui.Separator();
+                using var table = ImRaii.Table("##stats", 4, ImGuiTableFlags.SizingFixedFit, new Vector2(width, 0));
+                if (table)
+                {
+                    ImGui.TableSetupColumn("##n1", ImGuiTableColumnFlags.WidthStretch);
+                    ImGui.TableSetupColumn("##v1", ImGuiTableColumnFlags.WidthFixed);
+                    ImGui.TableSetupColumn("##n2", ImGuiTableColumnFlags.WidthStretch);
+                    ImGui.TableSetupColumn("##v2", ImGuiTableColumnFlags.WidthFixed);
+                    foreach (var (statName, value) in stats)
+                    {
+                        ImGui.TableNextColumn();
+                        ImGui.TextColored(Palette.Muted, statName);
+                        ImGui.TableNextColumn();
+                        ImGui.TextUnformatted(value);
+                    }
+                }
+            }
 
             if (d.Description.Length > 0)
             {

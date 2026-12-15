@@ -184,6 +184,67 @@ public static unsafe class Bags
         return d;
     }
 
+    private static readonly Dictionary<(uint, bool), List<(string Name, string Value)>> stats = [];
+
+    /// <summary>
+    /// An item's stats as its tooltip lists them (cached): damage, auto-attack and delay for a weapon;
+    /// block strength and rate for a shield; defence and magic defence; then its bonuses ("Strength",
+    /// "+281"). High quality adds the item's HQ bonus to each. Materia melded into it isn't counted.
+    /// </summary>
+    public static List<(string Name, string Value)> Stats(uint itemId, bool hq)
+    {
+        if (stats.TryGetValue((itemId, hq), out var list)) return list;
+        list = [];
+        if (Services.Data.GetExcelSheet<Item>().TryGetRow(itemId, out var row))
+        {
+            // The HQ bonus, by stat (12/13 damage, 17/18 block, 21/24 defence, the rest bonuses).
+            var extra = new Dictionary<uint, int>();
+            if (hq)
+            {
+                for (var n = 0; n < row.BaseParamSpecial.Count; n++)
+                {
+                    var id = row.BaseParamSpecial[n].RowId;
+                    if (id > 0) extra[id] = extra.GetValueOrDefault(id) + row.BaseParamValueSpecial[n];
+                }
+            }
+            int With(uint id, int value) => value + extra.GetValueOrDefault(id);
+
+            if (row.DamagePhys > 0 || row.DamageMag > 0)
+            {
+                // A weapon shows the damage its jobs use: magic for casters and healers. Their weapons list
+                // both damages the same, so it's told by the main stat (Intelligence 4 or Mind 5).
+                var magic = row.DamageMag > row.DamagePhys;
+                for (var n = 0; n < row.BaseParam.Count; n++)
+                    magic |= row.BaseParam[n].RowId is 4 or 5;
+                var damage = magic ? With(13, row.DamageMag) : With(12, row.DamagePhys);
+                list.Add((magic ? "Magic Damage" : "Physical Damage", damage.ToString()));
+                if (row.Delayms > 0)
+                {
+                    list.Add(("Auto-attack", (Math.Floor(damage * row.Delayms / 30.0) / 100).ToString("0.00")));
+                    list.Add(("Delay", (row.Delayms / 1000.0).ToString("0.00")));
+                }
+            }
+            if (row.Block > 0 || row.BlockRate > 0)
+            {
+                list.Add(("Block Strength", With(18, row.Block).ToString()));
+                list.Add(("Block Rate", With(17, row.BlockRate).ToString()));
+            }
+            if (row.DefensePhys > 0 || row.DefenseMag > 0)
+            {
+                list.Add(("Defense", With(21, row.DefensePhys).ToString()));
+                list.Add(("Magic Defense", With(24, row.DefenseMag).ToString()));
+            }
+            for (var n = 0; n < row.BaseParam.Count; n++)
+            {
+                var id = row.BaseParam[n].RowId;
+                if (id == 0 || row.BaseParam[n].ValueNullable is not { } param) continue;
+                list.Add((param.Name.ExtractText(), $"+{With(id, row.BaseParamValue[n])}"));
+            }
+        }
+        stats[(itemId, hq)] = list;
+        return list;
+    }
+
     /// <summary>An item's name for messages, with "(HQ)" for high quality.</summary>
     public static string Name(ItemKey k) => Info(k.ItemId).Name + (k.Hq ? " (HQ)" : "");
 
