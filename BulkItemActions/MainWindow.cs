@@ -1056,17 +1056,21 @@ public sealed class MainWindow : Window
 
         ImGui.TableNextColumn();
         if (indent > 0) ImGui.SetCursorPosX(ImGui.GetCursorPosX() + indent);
-        if (i.Info.Icon != 0)
+        // The icon and name are one group, so hovering either shows the item's card.
+        using (ImRaii.Group())
         {
-            var tex = Services.Textures.GetFromGameIcon(new GameIconLookup(i.Info.Icon, i.Key.Hq)).GetWrapOrEmpty();
-            ImGui.Image(tex.Handle, iconSize);
-            ImGui.SameLine();
+            if (i.Info.Icon != 0)
+            {
+                var tex = Services.Textures.GetFromGameIcon(new GameIconLookup(i.Info.Icon, i.Key.Hq)).GetWrapOrEmpty();
+                ImGui.Image(tex.Handle, iconSize);
+                ImGui.SameLine();
+            }
+            var name = i.Info.Name + (i.Key.Hq ? " " : "");
+            // The item being worked on is marked in the run's colour; otherwise its rarity colour, if any.
+            var color = working == i.Key ? Palette.Working : config.ColorByRarity ? Palette.Rarity(i.Info.Rarity) : null;
+            if (color is { } c) ImGui.TextColored(c, name);
+            else ImGui.TextUnformatted(name);
         }
-        var name = i.Info.Name + (i.Key.Hq ? " " : "");
-        // The item being worked on is marked in the run's colour; otherwise its rarity colour, if any.
-        var color = working == i.Key ? Palette.Working : config.ColorByRarity ? Palette.Rarity(i.Info.Rarity) : null;
-        if (color is { } c) ImGui.TextColored(c, name);
-        else ImGui.TextUnformatted(name);
         if (!runner.Running && ImGui.IsItemHovered() && HoveredLongEnough(i.Key)) ItemCard(i);
         if (i.InGearSet)
         {
@@ -1093,7 +1097,7 @@ public sealed class MainWindow : Window
     private int hoverFrame;
 
     /// <summary>
-    /// Has the mouse rested on this item's name for a moment (0.3 s)? So the card doesn't flicker past while
+    /// Has the mouse rested on this item's icon or name for a moment (0.3 s)? So the card doesn't flicker past while
     /// you move or scroll over the list. Leaving the name, even for a frame, starts the wait again.
     /// </summary>
     private bool HoveredLongEnough(ItemKey key)
@@ -1109,7 +1113,7 @@ public sealed class MainWindow : Window
     }
 
     /// <summary>
-    /// The card shown while you hover an item's name: its icon, name and type, the level and jobs to wear
+    /// The card shown while you hover an item's icon or name: its icon, name and type, the level and jobs to wear
     /// it, its description, tags for what you can do with it (green), what to watch (amber) and whether
     /// the chosen action works on it (red if not), then where it is, how many and its vendor price.
     /// </summary>
