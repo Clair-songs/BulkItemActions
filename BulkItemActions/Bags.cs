@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.UI.Misc;
@@ -209,19 +210,26 @@ public static unsafe class Bags
             }
             int With(uint id, int value) => value + extra.GetValueOrDefault(id);
 
-            if (row.DamagePhys > 0 || row.DamageMag > 0)
+            // Told by the item's bonuses: crafting and gathering tools (Craftsmanship, Control, Gathering or
+            // Perception, 70–73) carry damage in the data, but the game doesn't show it for them; caster and
+            // healer weapons (Intelligence 4 or Mind 5) list both damages the same but show magic damage.
+            var tool = false;
+            var magic = row.DamageMag > row.DamagePhys;
+            for (var n = 0; n < row.BaseParam.Count; n++)
             {
-                // A weapon shows the damage its jobs use: magic for casters and healers. Their weapons list
-                // both damages the same, so it's told by the main stat (Intelligence 4 or Mind 5).
-                var magic = row.DamageMag > row.DamagePhys;
-                for (var n = 0; n < row.BaseParam.Count; n++)
-                    magic |= row.BaseParam[n].RowId is 4 or 5;
+                var id = row.BaseParam[n].RowId;
+                tool |= id is >= 70 and <= 73;
+                magic |= id is 4 or 5;
+            }
+
+            if (!tool && (row.DamagePhys > 0 || row.DamageMag > 0))
+            {
                 var damage = magic ? With(13, row.DamageMag) : With(12, row.DamagePhys);
                 list.Add((magic ? "Magic Damage" : "Physical Damage", damage.ToString()));
                 if (row.Delayms > 0)
                 {
-                    list.Add(("Auto-attack", (Math.Floor(damage * row.Delayms / 30.0) / 100).ToString("0.00")));
-                    list.Add(("Delay", (row.Delayms / 1000.0).ToString("0.00")));
+                    list.Add(("Auto-attack", (Math.Floor(damage * row.Delayms / 30.0) / 100).ToString("0.00", CultureInfo.InvariantCulture)));
+                    list.Add(("Delay", (row.Delayms / 1000.0).ToString("0.00", CultureInfo.InvariantCulture)));
                 }
             }
             if (row.Block > 0 || row.BlockRate > 0)

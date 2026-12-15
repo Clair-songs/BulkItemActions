@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
@@ -1117,16 +1118,20 @@ public sealed class MainWindow : Window
         // for common items, or with rarity colours off) and a soft shadow underneath.
         var rarity = config.ColorByRarity ? Palette.Rarity(i.Info.Rarity) : null;
         Vector2 pos, size;
+        bool appearing;
         using (ImRaii.PushColor(ImGuiCol.PopupBg, Palette.Raised)
                    .Push(ImGuiCol.Border, rarity is { } r ? r with { W = 0.55f } : Palette.ButtonBorder))
         using (ImRaii.PushStyle(ImGuiStyleVar.PopupBorderSize, 1f).Push(ImGuiStyleVar.WindowPadding, new Vector2(12, 10)))
         using (ImRaii.Tooltip())
         {
             ItemCardContents(i);
+            appearing = ImGui.IsWindowAppearing();
             pos = ImGui.GetWindowPos();
             size = ImGui.GetWindowSize();
         }
-        // The shadow goes on this window's drawing, which the game draws before the card on top of it.
+        // The shadow goes on this window's drawing, which the game draws before the card on top of it. Not
+        // on the card's first frame: ImGui keeps a new tooltip hidden while it measures it.
+        if (appearing) return;
         var draw = ImGui.GetWindowDrawList();
         draw.PushClipRectFullScreen();
         var shade = ImGui.GetColorU32(new Vector4(0, 0, 0, 0.07f));
@@ -1218,11 +1223,11 @@ public sealed class MainWindow : Window
                 ImGui.TextUnformatted(value);
             }
             Line("Where", Bags.Where(i.Container, i.Slot, retainer?.Name));
-            Line("Quantity", i.Quantity.ToString("N0"));
+            Line("Quantity", i.Quantity.ToString("N0", CultureInfo.InvariantCulture));
             Line(i.Key.Hq ? "Vendor price (NQ)" : "Vendor price",
                 d.SellPrice == 0 ? "Can't be sold to a vendor"
-                : i.Quantity > 1 ? $"{d.SellPrice:N0} gil each ({d.SellPrice * (ulong)i.Quantity:N0} gil in all)"
-                : $"{d.SellPrice:N0} gil");
+                : i.Quantity > 1 ? FormattableString.Invariant($"{d.SellPrice:N0} gil each ({d.SellPrice * (ulong)i.Quantity:N0} gil in all)")
+                : FormattableString.Invariant($"{d.SellPrice:N0} gil"));
         }
         finally
         {
