@@ -3,7 +3,7 @@
     "Author": "Clair-songs",
     "Name": "Bulk Item Actions",
     "InternalName": "BulkItemActions",
-    "AssemblyVersion": "0.1.21.0",
+    "AssemblyVersion": "0.1.27.0",
     "Description": "Testing release: this plugin is new and hasn't been tried much in game yet. Start with a few items, and keep anything you care about out of a Discard run.\n\nPick items from a list of your bags and armoury chest, grouped by item type (search, filter by item level, or select everything an action works on), or right-click an item and choose \"Add to Bulk Selection\". Then choose what to do with them: Desynthesize, Discard, Extract Materia, Aetherial Reduction, or any entry of the item menu by its name. While a retainer or your saddlebag is open, you can also entrust items to it or take them out in bulk; a move only starts if there's room for every item. The plugin opens each item's menu, picks the entry and answers the game's confirmation for you, one item at a time.\n\nItems saved in a gear set are skipped by default. Discarding asks you once more before it starts, and a run stops if you enter combat or change zones. You can also sort your bags and armoury chest from the window. Open it with /bulkitems.",
     "Punchline": "Select many items in your bags and armoury chest, then desynthesize, discard, extract materia from, reduce, or run any item-menu entry on all of them.",
     "ApplicableVersion": "any",
@@ -31,10 +31,10 @@
     "IsHide": false,
     "IsTestingExclusive": false,
     "DownloadCount": 0,
-    "LastUpdate": 1797297056,
+    "LastUpdate": 1797354661,
     "DownloadLinkInstall": "https://raw.githubusercontent.com/Clair-songs/BulkItemActions/main/plugins/BulkItemActions/latest.zip",
     "DownloadLinkUpdate": "https://raw.githubusercontent.com/Clair-songs/BulkItemActions/main/plugins/BulkItemActions/latest.zip",
     "DownloadLinkTesting": "https://raw.githubusercontent.com/Clair-songs/BulkItemActions/main/plugins/BulkItemActions/latest.zip",
-    "Changelog": "First public release (testing). Bulk desynthesize, discard, extract materia, aetherial reduction or any item-menu entry; bulk moves to and from a retainer or your saddlebag; Categories list with search; sort your bags and armoury chest."
+    "Changelog": "Categories now filters the list: tick one or more item types to show only those, or tick All to show every type. Hover an item's icon or name to see its card: description, item level, the level and jobs to wear it, what you can do with it, where it is and its vendor price. Fixes: the item level boxes in Filters show their whole number, and some wording."
   }
 ]
