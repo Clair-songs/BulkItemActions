@@ -181,6 +181,9 @@ public sealed class MainWindow : Window
         // What the list could show (after the places, search and filters): the Categories popup offers its
         // types. The list shows only the types chosen there, if any.
         var beforeTypes = Services.ClientState.IsLoggedIn ? Shown().ToList() : [];
+        // A chosen type you no longer have any item of (all used up, or its retainer closed) is let go:
+        // the popup couldn't list it to untick, and the button would count it.
+        if (shownTypes.Count > 0 && items.Count > 0) shownTypes.RemoveWhere(t => items.All(i => i.Info.CategoryId != t));
         var shown = shownTypes.Count == 0 ? beforeTypes : beforeTypes.Where(i => shownTypes.Contains(i.Info.CategoryId)).ToList();
         using (Outlined())
         {
@@ -930,7 +933,7 @@ public sealed class MainWindow : Window
             return "The places switched on aren't open. Switch on Bags or Armoury above.";
         if (items.Count == 0) return "Your bags and armoury chest are empty.";
         return shownTypes.Count > 0
-            ? "None of the item types chosen in Categories matches. Tick All there to show every type."
+            ? "No items of the types ticked in Categories match the search and filters. Tick All there to show every type."
             : "Nothing matches the search and filters.";
     }
 
@@ -956,27 +959,16 @@ public sealed class MainWindow : Window
     /// </summary>
     private bool SelectAllBox(string id, List<BagItem> set, bool protect)
     {
-        var (pickable, picked) = Picks(set, protect);
+        var pickable = set.Where(i => Pickable(i, protect)).ToList();
+        var picked = pickable.Count(i => selection.Contains(i.Key));
         // CheckboxFlags draws the half-ticked look when only some of the bits are set.
         var bits = picked == 0 ? 0 : picked == pickable.Count ? 3 : 1;
         using var disabled = ImRaii.Disabled(runner.Running || pickable.Count == 0);
         if (!ImGui.CheckboxFlags(id, ref bits, 3)) return false;
-        SetAll(set, pickable, bits == 3);
-        return true;
-    }
-
-    /// <summary>The items of a set that can be ticked, and how many of those are.</summary>
-    private (List<BagItem> Pickable, int Picked) Picks(List<BagItem> set, bool protect)
-    {
-        var pickable = set.Where(i => Pickable(i, protect)).ToList();
-        return (pickable, pickable.Count(i => selection.Contains(i.Key)));
-    }
-
-    /// <summary>Ticks every pickable item of a set, or clears the whole set.</summary>
-    private void SetAll(List<BagItem> set, List<BagItem> pickable, bool on)
-    {
-        if (on) foreach (var i in pickable) selection.Add(i.Key);
+        // Ticking adds every pickable item; clearing removes the whole set.
+        if (bits == 3) foreach (var i in pickable) selection.Add(i.Key);
         else foreach (var i in set) selection.Remove(i.Key);
+        return true;
     }
 
     /// <summary>Can the item be ticked (not kept back as a gear-set item)?</summary>
@@ -1091,14 +1083,14 @@ public sealed class MainWindow : Window
         ImGui.TextColored(Palette.Muted, Bags.Where(i.Container, i.Slot, retainer?.Name));
     }
 
-    /// <summary>The item whose name is hovered, since when, and the last frame it was (for the card's delay).</summary>
+    /// <summary>The item whose icon or name is hovered, since when, and the last frame it was (for the card's delay).</summary>
     private ItemKey? hoverKey;
     private long hoverSince;
     private int hoverFrame;
 
     /// <summary>
-    /// Has the mouse rested on this item's icon or name for a moment (0.3 s)? So the card doesn't flicker past while
-    /// you move or scroll over the list. Leaving the name, even for a frame, starts the wait again.
+    /// Has the mouse rested on this item's icon or name for a moment (0.3 s)? So the card doesn't flicker
+    /// past while you move or scroll over the list. Leaving them, even for a frame, starts the wait again.
     /// </summary>
     private bool HoveredLongEnough(ItemKey key)
     {
@@ -1113,8 +1105,8 @@ public sealed class MainWindow : Window
     }
 
     /// <summary>
-    /// The card shown while you hover an item's icon or name: its icon, name and type, the level and jobs to wear
-    /// it, its description, tags for what you can do with it (green), what to watch (amber) and whether
+    /// The card shown while you hover an item's icon or name: its icon, name and type, the level and jobs
+    /// to wear it, its description, tags for what you can do with it (green), what to watch (amber) and whether
     /// the chosen action works on it (red if not), then where it is, how many and its vendor price.
     /// </summary>
     private void ItemCard(BagItem i)
@@ -1134,7 +1126,7 @@ public sealed class MainWindow : Window
             using (ImRaii.Group())
             {
                 var name = i.Info.Name + (i.Key.Hq ? " " : "");
-                ImGui.TextColored(Palette.Rarity(i.Info.Rarity) ?? Palette.Text, name);
+                ImGui.TextColored((config.ColorByRarity ? Palette.Rarity(i.Info.Rarity) : null) ?? Palette.Text, name);
                 ImGui.TextColored(Palette.Muted, i.Info.ItemLevel > 1 ? $"{i.Info.Category} · Item level {i.Info.ItemLevel}" : i.Info.Category);
             }
             if (d.EquipLevel > 0)
@@ -1175,7 +1167,7 @@ public sealed class MainWindow : Window
             Line("Quantity", i.Quantity.ToString("N0"));
             Line(i.Key.Hq ? "Vendor price (NQ)" : "Vendor price",
                 d.SellPrice == 0 ? "Can't be sold to a vendor"
-                : i.Quantity > 1 ? $"{d.SellPrice:N0} gil each ({d.SellPrice * (ulong)i.Quantity:N0} in all)"
+                : i.Quantity > 1 ? $"{d.SellPrice:N0} gil each ({d.SellPrice * (ulong)i.Quantity:N0} gil in all)"
                 : $"{d.SellPrice:N0} gil");
         }
         finally
@@ -1191,13 +1183,13 @@ public sealed class MainWindow : Window
         var kind = config.Action;
         if (kind != BulkActionKind.MenuEntry && !BulkActions.AppliesTo(kind, i))
             tags.Add(($"{BulkActions.Title(kind)} won't work on it", Palette.Danger));
-        if (i.Info.CanDesynth) tags.Add(("Can desynthesize", Palette.Success));
+        if (i.Info.CanDesynth) tags.Add(("Can be desynthesized", Palette.Success));
         if (i.Info.CanReduce) tags.Add(("Can be reduced", Palette.Success));
         if (!i.Info.Collectable && i.Spiritbond >= 10000) tags.Add(("Spiritbond 100%", Palette.Success));
-        if (d.OnMarket && !i.Info.Untradable) tags.Add(("Sells on the market board", Palette.Success));
+        if (d.OnMarket && !i.Info.Untradable) tags.Add(("Can be sold on the market board", Palette.Success));
         if (i.InGearSet) tags.Add(("In a gear set", Palette.Warning));
         if (!i.Info.Collectable && i.Spiritbond is > 0 and < 10000) tags.Add(($"Spiritbond {i.Spiritbond / 100}%", Palette.Muted));
-        if (i.Info.Collectable) tags.Add((i.Spiritbond > 0 ? $"Collectable · {i.Spiritbond}" : "Collectable", Palette.Warning));
+        if (i.Info.Collectable) tags.Add((i.Spiritbond > 0 ? $"Collectable · collectability {i.Spiritbond}" : "Collectable", Palette.Warning));
         if (i.Info.Unique) tags.Add(("Unique", Palette.Warning));
         if (i.Info.Untradable) tags.Add(("Untradable", Palette.Warning));
         if (i.Info.Indisposable) tags.Add(("Can't be discarded", Palette.Warning));
