@@ -813,10 +813,14 @@ public sealed class MainWindow : Window
         }
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Groups the list by the game's item types (Head, Lumber, Ingredient…). Right-click a type to expand or collapse them all.");
 
+        // Each box holds a 4-digit number plus its - and + buttons, at any font size.
+        var style = ImGui.GetStyle();
+        var levelWidth = ImGui.CalcTextSize("9999").X + style.FramePadding.X * 2
+                         + (ImGui.GetFrameHeight() + style.ItemInnerSpacing.X) * 2;
         ImGui.AlignTextToFramePadding();
         ImGui.TextUnformatted("Item level");
         ImGui.SameLine();
-        ImGui.SetNextItemWidth(90);
+        ImGui.SetNextItemWidth(levelWidth);
         var min = config.MinItemLevel;
         if (ImGui.InputInt("##minIlvl", ref min, 10))
         {
@@ -826,7 +830,7 @@ public sealed class MainWindow : Window
         ImGui.SameLine();
         ImGui.TextUnformatted("to");
         ImGui.SameLine();
-        ImGui.SetNextItemWidth(90);
+        ImGui.SetNextItemWidth(levelWidth);
         var max = config.MaxItemLevel;
         if (ImGui.InputInt("##maxIlvl", ref max, 10))
         {
