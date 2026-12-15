@@ -1067,8 +1067,7 @@ public sealed class MainWindow : Window
         var color = working == i.Key ? Palette.Working : config.ColorByRarity ? Palette.Rarity(i.Info.Rarity) : null;
         if (color is { } c) ImGui.TextColored(c, name);
         else ImGui.TextUnformatted(name);
-        var notes = Notes(i);
-        if (notes.Count > 0 && ImGui.IsItemHovered()) ImGui.SetTooltip(string.Join("\n", notes));
+        if (!runner.Running && ImGui.IsItemHovered() && HoveredLongEnough(i.Key)) ItemCard(i);
         if (i.InGearSet)
         {
             ImGui.SameLine();
@@ -1088,16 +1087,117 @@ public sealed class MainWindow : Window
         ImGui.TextColored(Palette.Muted, Bags.Where(i.Container, i.Slot, retainer?.Name));
     }
 
-    /// <summary>What's worth knowing about an item, for its name's tooltip.</summary>
-    private static List<string> Notes(BagItem i)
+    /// <summary>The item whose name is hovered, since when, and the last frame it was (for the card's delay).</summary>
+    private ItemKey? hoverKey;
+    private long hoverSince;
+    private int hoverFrame;
+
+    /// <summary>
+    /// Has the mouse rested on this item's name for a moment (0.3 s)? So the card doesn't flicker past while
+    /// you move or scroll over the list. Leaving the name, even for a frame, starts the wait again.
+    /// </summary>
+    private bool HoveredLongEnough(ItemKey key)
     {
-        var notes = new List<string>();
-        if (i.InGearSet) notes.Add("Saved in a gear set");
-        if (!i.Info.Collectable && i.Spiritbond > 0) notes.Add($"Spiritbond {Math.Min(i.Spiritbond, (ushort)10000) / 100}%");
-        if (i.Info.Collectable && i.Spiritbond > 0) notes.Add($"Collectability {i.Spiritbond}");
-        if (i.Info.Unique) notes.Add("Unique");
-        if (i.Info.Untradable) notes.Add("Untradable");
-        return notes;
+        var frame = ImGui.GetFrameCount();
+        if (hoverKey != key || hoverFrame < frame - 1)
+        {
+            hoverKey = key;
+            hoverSince = Environment.TickCount64;
+        }
+        hoverFrame = frame;
+        return Environment.TickCount64 - hoverSince >= 300;
+    }
+
+    /// <summary>
+    /// The card shown while you hover an item's name: its icon, name and type, the level and jobs to wear
+    /// it, its description, tags for what you can do with it (green), what to watch (amber) and whether
+    /// the chosen action works on it (red if not), then where it is, how many and its vendor price.
+    /// </summary>
+    private void ItemCard(BagItem i)
+    {
+        const float width = 300;
+        var d = Bags.Details(i.Key.ItemId);
+        using var tip = ImRaii.Tooltip();
+        ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + width);
+        try
+        {
+            if (i.Info.Icon != 0)
+            {
+                var tex = Services.Textures.GetFromGameIcon(new GameIconLookup(i.Info.Icon, i.Key.Hq)).GetWrapOrEmpty();
+                ImGui.Image(tex.Handle, new Vector2(ImGui.GetTextLineHeight() * 2 + ImGui.GetStyle().ItemSpacing.Y));
+                ImGui.SameLine();
+            }
+            using (ImRaii.Group())
+            {
+                var name = i.Info.Name + (i.Key.Hq ? " " : "");
+                ImGui.TextColored(Palette.Rarity(i.Info.Rarity) ?? Palette.Text, name);
+                ImGui.TextColored(Palette.Muted, i.Info.ItemLevel > 1 ? $"{i.Info.Category} · Item level {i.Info.ItemLevel}" : i.Info.Category);
+            }
+            if (d.EquipLevel > 0)
+                ImGui.TextColored(Palette.Muted, d.Jobs.Length > 0 ? $"Lv. {d.EquipLevel} · {d.Jobs}" : $"Lv. {d.EquipLevel}");
+
+            if (d.Description.Length > 0)
+            {
+                ImGui.Separator();
+                ImGui.TextUnformatted(d.Description);
+            }
+
+            var tags = Tags(i, d);
+            if (tags.Count > 0)
+            {
+                ImGui.Separator();
+                var right = ImGui.GetCursorPosX() + width;
+                for (var n = 0; n < tags.Count; n++)
+                {
+                    if (n > 0)
+                    {
+                        ImGui.SameLine(0, 4);
+                        var size = ImGui.CalcTextSize(tags[n].Text).X + 12;
+                        if (ImGui.GetCursorPosX() + size > right) ImGui.NewLine();
+                    }
+                    Pill(tags[n].Text, tags[n].Color);
+                }
+            }
+
+            ImGui.Separator();
+            var valueX = ImGui.GetCursorPosX() + ImGui.CalcTextSize("Vendor price (NQ)").X + 12;
+            void Line(string label, string value)
+            {
+                ImGui.TextColored(Palette.Muted, label);
+                ImGui.SameLine(valueX);
+                ImGui.TextUnformatted(value);
+            }
+            Line("Where", Bags.Where(i.Container, i.Slot, retainer?.Name));
+            Line("Quantity", i.Quantity.ToString("N0"));
+            Line(i.Key.Hq ? "Vendor price (NQ)" : "Vendor price",
+                d.SellPrice == 0 ? "Can't be sold to a vendor"
+                : i.Quantity > 1 ? $"{d.SellPrice:N0} gil each ({d.SellPrice * (ulong)i.Quantity:N0} in all)"
+                : $"{d.SellPrice:N0} gil");
+        }
+        finally
+        {
+            ImGui.PopTextWrapPos();
+        }
+    }
+
+    /// <summary>The hover card's tags: green for what you can do with the item, amber for what to watch, red if the chosen action won't work on it.</summary>
+    private List<(string Text, Vector4 Color)> Tags(BagItem i, ItemDetails d)
+    {
+        var tags = new List<(string, Vector4)>();
+        var kind = config.Action;
+        if (kind != BulkActionKind.MenuEntry && !BulkActions.AppliesTo(kind, i))
+            tags.Add(($"{BulkActions.Title(kind)} won't work on it", Palette.Danger));
+        if (i.Info.CanDesynth) tags.Add(("Can desynthesize", Palette.Success));
+        if (i.Info.CanReduce) tags.Add(("Can be reduced", Palette.Success));
+        if (!i.Info.Collectable && i.Spiritbond >= 10000) tags.Add(("Spiritbond 100%", Palette.Success));
+        if (d.OnMarket && !i.Info.Untradable) tags.Add(("Sells on the market board", Palette.Success));
+        if (i.InGearSet) tags.Add(("In a gear set", Palette.Warning));
+        if (!i.Info.Collectable && i.Spiritbond is > 0 and < 10000) tags.Add(($"Spiritbond {i.Spiritbond / 100}%", Palette.Muted));
+        if (i.Info.Collectable) tags.Add((i.Spiritbond > 0 ? $"Collectable · {i.Spiritbond}" : "Collectable", Palette.Warning));
+        if (i.Info.Unique) tags.Add(("Unique", Palette.Warning));
+        if (i.Info.Untradable) tags.Add(("Untradable", Palette.Warning));
+        if (i.Info.Indisposable) tags.Add(("Can't be discarded", Palette.Warning));
+        return tags;
     }
 
     /// <summary>A small rounded tag in a colour (its text in the colour, on a pale fill of it).</summary>

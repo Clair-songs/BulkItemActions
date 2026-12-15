@@ -22,6 +22,9 @@ public sealed record ItemInfo(
     bool Untradable, bool Unique, bool Collectable, uint CategoryId, string Category, int CategoryOrder,
     byte Rarity);
 
+/// <summary>More of the item sheet's facts, for an item's hover card (read only when it's shown).</summary>
+public sealed record ItemDetails(string Description, byte EquipLevel, string Jobs, uint SellPrice, bool OnMarket);
+
 /// <summary>Where items are kept: on you (bags and armoury chest), with the open retainer, or in your saddlebag.</summary>
 public enum Storage
 {
@@ -159,6 +162,22 @@ public static unsafe class Bags
         }
         infos[itemId] = info;
         return info;
+    }
+
+    private static readonly Dictionary<uint, ItemDetails> details = [];
+
+    /// <summary>An item's description, the level and jobs to wear it, its vendor price and whether it's on the market board (cached).</summary>
+    public static ItemDetails Details(uint itemId)
+    {
+        if (details.TryGetValue(itemId, out var d)) return d;
+        d = Services.Data.GetExcelSheet<Item>().TryGetRow(itemId, out var row)
+            ? new ItemDetails(
+                row.Description.ExtractText().Trim(), row.LevelEquip,
+                row.ClassJobCategory.ValueNullable?.Name.ExtractText() ?? string.Empty,
+                row.PriceLow, row.ItemSearchCategory.RowId > 0)
+            : new ItemDetails(string.Empty, 0, string.Empty, 0, false);
+        details[itemId] = d;
+        return d;
     }
 
     /// <summary>An item's name for messages, with "(HQ)" for high quality.</summary>
