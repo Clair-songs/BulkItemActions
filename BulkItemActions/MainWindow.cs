@@ -18,6 +18,8 @@ namespace BulkItemActions;
 internal static class Palette
 {
     public static readonly Vector4 Card = Rgb(0x1f, 0x1f, 0x1f);
+    /// <summary>A card that floats over the window (the item card).</summary>
+    public static readonly Vector4 Raised = Rgb(0x2e, 0x30, 0x33);
     public static readonly Vector4 Text = new(1, 1, 1, 0.93f);
     public static readonly Vector4 Muted = new(1, 1, 1, 0.57f);
     public static readonly Vector4 Hairline = new(1, 1, 1, 0.08f);
@@ -1111,9 +1113,33 @@ public sealed class MainWindow : Window
     /// </summary>
     private void ItemCard(BagItem i)
     {
+        // Set apart from the window behind it: a lighter card, a border in the item's rarity colour (grey
+        // for common items, or with rarity colours off) and a soft shadow underneath.
+        var rarity = config.ColorByRarity ? Palette.Rarity(i.Info.Rarity) : null;
+        Vector2 pos, size;
+        using (ImRaii.PushColor(ImGuiCol.PopupBg, Palette.Raised)
+                   .Push(ImGuiCol.Border, rarity is { } r ? r with { W = 0.55f } : Palette.ButtonBorder))
+        using (ImRaii.PushStyle(ImGuiStyleVar.PopupBorderSize, 1f).Push(ImGuiStyleVar.WindowPadding, new Vector2(12, 10)))
+        using (ImRaii.Tooltip())
+        {
+            ItemCardContents(i);
+            pos = ImGui.GetWindowPos();
+            size = ImGui.GetWindowSize();
+        }
+        // The shadow goes on this window's drawing, which the game draws before the card on top of it.
+        var draw = ImGui.GetWindowDrawList();
+        draw.PushClipRectFullScreen();
+        var shade = ImGui.GetColorU32(new Vector4(0, 0, 0, 0.07f));
+        for (var k = 7; k >= 1; k--)
+            draw.AddRectFilled(pos + new Vector2(-k, 5 - k), pos + size + new Vector2(k, 5 + k), shade, 8 + k);
+        draw.PopClipRect();
+    }
+
+    /// <summary>What the item card holds (see <see cref="ItemCard"/>).</summary>
+    private void ItemCardContents(BagItem i)
+    {
         const float width = 300;
         var d = Bags.Details(i.Key.ItemId);
-        using var tip = ImRaii.Tooltip();
         ImGui.PushTextWrapPos(ImGui.GetCursorPosX() + width);
         try
         {
