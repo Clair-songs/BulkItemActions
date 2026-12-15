@@ -78,6 +78,8 @@ public sealed class MainWindow : Window
     /// <summary>The Categories popup's search, and whether the popup has just been opened (to reset and focus it).</summary>
     private string categorySearch = string.Empty;
     private bool categoriesOpened;
+    /// <summary>The item types the list is narrowed to from Categories (empty: every type). Not saved.</summary>
+    private readonly HashSet<uint> shownTypes = [];
     private string? startError;
     private bool openDiscardPopup;
     /// <summary>The selection's size when the error was shown: picking items clears an old error.</summary>
@@ -176,12 +178,14 @@ public sealed class MainWindow : Window
         using var style = ImRaii.PushStyle(ImGuiStyleVar.FramePadding, new Vector2(10, 5))
             .Push(ImGuiStyleVar.ItemSpacing, new Vector2(8, 7))
             .Push(ImGuiStyleVar.CellPadding, new Vector2(6, 3));
-        // What the list shows (after the scope, search and filters), for the list and the Categories popup.
-        var shown = Services.ClientState.IsLoggedIn ? Shown().ToList() : [];
+        // What the list could show (after the places, search and filters): the Categories popup offers its
+        // types. The list shows only the types chosen there, if any.
+        var beforeTypes = Services.ClientState.IsLoggedIn ? Shown().ToList() : [];
+        var shown = shownTypes.Count == 0 ? beforeTypes : beforeTypes.Where(i => shownTypes.Contains(i.Info.CategoryId)).ToList();
         using (Outlined())
         {
             DrawToolbar();
-            DrawSearchRow(shown);
+            DrawSearchRow(beforeTypes);
         }
         // The list fills the window down to the footer.
         var footerHeight = ImGui.GetFrameHeight() + ImGui.GetStyle().ItemSpacing.Y * 2;
@@ -287,7 +291,7 @@ public sealed class MainWindow : Window
     // ---------------------------------------------------------------------------------------------
     // The search row: search, the places (All, Bags, Armoury, retainer, Saddlebag), Categories, and the filters.
 
-    private void DrawSearchRow(List<BagItem> shown)
+    private void DrawSearchRow(List<BagItem> beforeTypes)
     {
         var spacing = ImGui.GetStyle().ItemSpacing.X;
         // The retainer (by name) and the saddlebag can be switched only while their windows are open.
@@ -297,7 +301,8 @@ public sealed class MainWindow : Window
             (Places.Retainer, retainer?.Name ?? "Retainer", retainer != null), (Places.Saddlebag, "Saddlebag", saddlebagOpen),
         };
         var scopeWidth = places.Sum(p => ButtonWidth(p.Item2));
-        var categoriesWidth = ButtonWidth("Categories");
+        var categoriesLabel = shownTypes.Count == 0 ? "Categories###categories" : $"Categories ({shownTypes.Count})###categories";
+        var categoriesWidth = ButtonWidth(categoriesLabel);
         var filterWidth = IconButtonWidth(FontAwesomeIcon.Filter);
 
         ImGui.SetNextItemWidth(Math.Max(120, ImGui.GetContentRegionAvail().X - scopeWidth - categoriesWidth - filterWidth - spacing * 3));
@@ -329,13 +334,21 @@ public sealed class MainWindow : Window
         }
 
         ImGui.SameLine();
-        if (ImGui.Button("Categories"))
+        bool openCategories;
+        using (ImRaii.PushColor(ImGuiCol.Button, Palette.Pressed, shownTypes.Count > 0))
+            openCategories = ImGui.Button(categoriesLabel);
+        if (openCategories)
         {
             ImGui.OpenPopup(CategoriesPopup);
             categoriesOpened = true;
         }
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Select whole item types at once");
-        DrawCategoriesPopup(shown);
+        if (ImGui.IsItemHovered())
+        {
+            ImGui.SetTooltip(shownTypes.Count == 0
+                ? "Show only some item types, or select whole types at once."
+                : $"Showing {shownTypes.Count} item type{(shownTypes.Count == 1 ? "" : "s")}. Click All in here to show every type again.");
+        }
+        DrawCategoriesPopup(beforeTypes);
 
         ImGui.SameLine();
         var filtersOn = (config.OnlyApplicable ? 1 : 0) + (config.MinItemLevel > 0 || config.MaxItemLevel > 0 ? 1 : 0) + (config.GroupByType ? 0 : 1);
@@ -426,10 +439,10 @@ public sealed class MainWindow : Window
     }
 
     /// <summary>
-    /// The Categories popup: a search field (its hint says what the popup is for), then "All" (every type
-    /// that matches the search), then each matching item type, each with a box that selects (or clears)
-    /// all of it, and its count. Clicking a name works like its box. Opens with the search empty and the
-    /// cursor in it.
+    /// The Categories popup: a search field, then "All", then each item type that matches the search.
+    /// Clicking a type's name shows it in the list (more than one can be on; lit: shown); clicking All
+    /// shows every type again. A type's box selects (or clears) all of it; All's box, every matching type.
+    /// Opens with the search empty and the cursor in it.
     /// </summary>
     private void DrawCategoriesPopup(List<BagItem> shown)
     {
@@ -445,7 +458,7 @@ public sealed class MainWindow : Window
         }
         var clearWidth = IconButtonWidth(FontAwesomeIcon.Times);
         ImGui.SetNextItemWidth(categorySearch.Length > 0 ? width - clearWidth - ImGui.GetStyle().ItemSpacing.X : width);
-        ImGui.InputTextWithHint("##categorySearch", "Select whole item types from the list", ref categorySearch, 64);
+        ImGui.InputTextWithHint("##categorySearch", "Search item types", ref categorySearch, 64);
         if (categorySearch.Length > 0)
         {
             ImGui.SameLine();
@@ -463,22 +476,32 @@ public sealed class MainWindow : Window
         var protect = Protect;
         var rowHeight = ImGui.GetFrameHeightWithSpacing();
         using var list = ImRaii.Child("##categoryList", new Vector2(width, Math.Min(360, (groups.Count + 1) * rowHeight + 4)));
-        // "All": every type that matches the search, as one.
-        CategoryRow("all", "All", groups.SelectMany(g => g.Items).ToList(), protect);
-        foreach (var (id, name, set) in groups) CategoryRow(id.ToString(), name, set, protect);
+        // "All": every type that matches the search, as one; its name shows every type again.
+        CategoryRow(null, "All", groups.SelectMany(g => g.Items).ToList(), protect);
+        foreach (var (id, name, set) in groups) CategoryRow(id, name, set, protect);
     }
 
-    /// <summary>One line of the Categories popup: a box, a name that works like it, and the count.</summary>
-    private void CategoryRow(string id, string name, List<BagItem> set, bool protect)
+    /// <summary>
+    /// One line of the Categories popup: a box that selects the type, a name that shows or hides it in the
+    /// list (All's name: shows every type), and the count.
+    /// </summary>
+    private void CategoryRow(uint? type, string name, List<BagItem> set, bool protect)
     {
+        var id = type?.ToString() ?? "all";
         SelectAllBox($"##popCat{id}", set, protect);
         ImGui.SameLine();
-        var (pickable, picked) = Picks(set, protect);
-        using (ImRaii.Disabled(runner.Running || pickable.Count == 0))
+        var lit = type is { } t ? shownTypes.Contains(t) : shownTypes.Count == 0;
+        if (ImGui.Selectable($"{name}##popName{id}", lit, ImGuiSelectableFlags.DontClosePopups))
         {
-            if (ImGui.Selectable($"{name}##popName{id}", false, ImGuiSelectableFlags.DontClosePopups))
-                SetAll(set, pickable, picked < pickable.Count);
+            if (type is not { } chosen) shownTypes.Clear();
+            else if (!shownTypes.Add(chosen)) shownTypes.Remove(chosen);
         }
+        if (ImGui.IsItemHovered())
+        {
+            ImGui.SetTooltip(type == null ? "Show every item type."
+                : lit ? $"Stop showing {name} in the list." : $"Show {name} in the list. Click more types to show them too.");
+        }
+        var (_, picked) = Picks(set, protect);
         var count = picked > 0 ? $"{picked} / {set.Count}" : $"{set.Count}";
         ImGui.SameLine(ImGui.GetContentRegionMax().X - ImGui.CalcTextSize(count).X);
         ImGui.TextColored(Palette.Muted, count);
@@ -903,7 +926,10 @@ public sealed class MainWindow : Window
             return "Open your saddlebag to see its items here.";
         if ((config.ShownPlaces & AvailablePlaces) == 0)
             return "The places switched on aren't open. Switch on Bags or Armoury above.";
-        return items.Count == 0 ? "Your bags and armoury chest are empty." : "Nothing matches the search and filters.";
+        if (items.Count == 0) return "Your bags and armoury chest are empty.";
+        return shownTypes.Count > 0
+            ? "None of the item types chosen in Categories matches. Click All there to show every type."
+            : "Nothing matches the search and filters.";
     }
 
     /// <summary>The list's header: a box that selects (or clears) everything shown, then the column names.</summary>

@@ -17,7 +17,7 @@ A Dalamud plugin for Final Fantasy XIV. You select many items in your bags and a
 
 - **Actions:** Desynthesize, Discard, Extract Materia, Aetherial Reduction, or any entry of the item menu by its name.
 - **Moves:** Entrust to Retainer and Retrieve from Retainer while you're talking to a retainer; Place in Saddlebag and Remove from Saddlebag while your saddlebag is open. A move only starts if it can finish: every item has to be in the right place, a unique item can't go where there's already one, and there must be a free slot for each item.
-- **Selecting:** tick items in the plugin's list, which is grouped by item type and has a search box, a **Categories** list for selecting whole item types, an item level range and an "only what the action works on" filter. Or right-click an item in the game and choose **Add to Bulk Selection**.
+- **Selecting:** tick items in the plugin's list, which is grouped by item type and has a search box, a **Categories** list (click a type to show only it, or tick it to select all of it), an item level range and an "only what the action works on" filter. Or right-click an item in the game and choose **Add to Bulk Selection**.
 - **Places:** Bags, Armoury, and an open retainer or saddlebag each switch on and off separately. Ctrl+click one to show only that place, or Shift+click Bags, Armoury or Saddlebag to open or close that game window.
 - **Sorting:** sort your bags or armoury chest by item type, item level and more, with the game's own `/itemsort`.
 - **Safety:** gear-set items are skipped by default, and Discard asks once more before it starts. A run stops if you enter combat, change zones or log out, or if three items in a row fail.
