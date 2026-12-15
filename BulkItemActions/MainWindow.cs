@@ -345,8 +345,8 @@ public sealed class MainWindow : Window
         if (ImGui.IsItemHovered())
         {
             ImGui.SetTooltip(shownTypes.Count == 0
-                ? "Show only some item types, or select whole types at once."
-                : $"Showing {shownTypes.Count} item type{(shownTypes.Count == 1 ? "" : "s")}. Click All in here to show every type again.");
+                ? "Show only some item types."
+                : $"Showing {shownTypes.Count} item type{(shownTypes.Count == 1 ? "" : "s")}. Tick All in here to show every type again.");
         }
         DrawCategoriesPopup(beforeTypes);
 
@@ -440,9 +440,8 @@ public sealed class MainWindow : Window
 
     /// <summary>
     /// The Categories popup: a search field, then "All", then each item type that matches the search.
-    /// Clicking a type's name shows it in the list (more than one can be on; lit: shown); clicking All
-    /// shows every type again. A type's box selects (or clears) all of it; All's box, every matching type.
-    /// Opens with the search empty and the cursor in it.
+    /// Ticking a type (its box or name) shows it in the list, and more than one can be on; ticking All
+    /// shows every type again. Opens with the search empty and the cursor in it.
     /// </summary>
     private void DrawCategoriesPopup(List<BagItem> shown)
     {
@@ -473,38 +472,37 @@ public sealed class MainWindow : Window
             ImGui.TextColored(Palette.Muted, shown.Count == 0 ? "Nothing to show." : "No item type matches.");
             return;
         }
-        var protect = Protect;
         var rowHeight = ImGui.GetFrameHeightWithSpacing();
         using var list = ImRaii.Child("##categoryList", new Vector2(width, Math.Min(360, (groups.Count + 1) * rowHeight + 4)));
         // "All": every type that matches the search, as one; its name shows every type again.
-        CategoryRow(null, "All", groups.SelectMany(g => g.Items).ToList(), protect);
-        foreach (var (id, name, set) in groups) CategoryRow(id, name, set, protect);
+        CategoryRow(null, "All", groups.Sum(g => g.Items.Count));
+        foreach (var (id, name, set) in groups) CategoryRow(id, name, set.Count);
     }
 
     /// <summary>
-    /// One line of the Categories popup: a box that selects the type, a name that shows or hides it in the
-    /// list (All's name: shows every type), and the count.
+    /// One line of the Categories popup: a box and a name, which both show or hide the type in the list
+    /// (ticked: shown; All: every type, ticked while no type is chosen), and how many items it has.
     /// </summary>
-    private void CategoryRow(uint? type, string name, List<BagItem> set, bool protect)
+    private void CategoryRow(uint? type, string name, int count)
     {
         var id = type?.ToString() ?? "all";
-        SelectAllBox($"##popCat{id}", set, protect);
+        var on = type is { } t ? shownTypes.Contains(t) : shownTypes.Count == 0;
+        var tooltip = type == null ? "Show every item type."
+            : on ? $"Stop showing {name} in the list." : $"Show {name} in the list. Tick more types to show them too.";
+        var box = on;
+        var clicked = ImGui.Checkbox($"##popCat{id}", ref box);
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip(tooltip);
         ImGui.SameLine();
-        var lit = type is { } t ? shownTypes.Contains(t) : shownTypes.Count == 0;
-        if (ImGui.Selectable($"{name}##popName{id}", lit, ImGuiSelectableFlags.DontClosePopups))
+        clicked |= ImGui.Selectable($"{name}##popName{id}", on, ImGuiSelectableFlags.DontClosePopups);
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip(tooltip);
+        if (clicked)
         {
             if (type is not { } chosen) shownTypes.Clear();
             else if (!shownTypes.Add(chosen)) shownTypes.Remove(chosen);
         }
-        if (ImGui.IsItemHovered())
-        {
-            ImGui.SetTooltip(type == null ? "Show every item type."
-                : lit ? $"Stop showing {name} in the list." : $"Show {name} in the list. Click more types to show them too.");
-        }
-        var (_, picked) = Picks(set, protect);
-        var count = picked > 0 ? $"{picked} / {set.Count}" : $"{set.Count}";
-        ImGui.SameLine(ImGui.GetContentRegionMax().X - ImGui.CalcTextSize(count).X);
-        ImGui.TextColored(Palette.Muted, count);
+        var text = $"{count}";
+        ImGui.SameLine(ImGui.GetContentRegionMax().X - ImGui.CalcTextSize(text).X);
+        ImGui.TextColored(Palette.Muted, text);
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -928,7 +926,7 @@ public sealed class MainWindow : Window
             return "The places switched on aren't open. Switch on Bags or Armoury above.";
         if (items.Count == 0) return "Your bags and armoury chest are empty.";
         return shownTypes.Count > 0
-            ? "None of the item types chosen in Categories matches. Click All there to show every type."
+            ? "None of the item types chosen in Categories matches. Tick All there to show every type."
             : "Nothing matches the search and filters.";
     }
 
