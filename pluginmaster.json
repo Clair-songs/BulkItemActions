@@ -3,7 +3,7 @@
     "Author": "Clair-songs",
     "Name": "Bulk Item Actions",
     "InternalName": "BulkItemActions",
-    "AssemblyVersion": "0.1.30.0",
+    "AssemblyVersion": "0.1.31.0",
     "Description": "Testing release: this plugin is new and hasn't been tried much in game yet. Start with a few items, and keep anything you care about out of a Discard run.\n\nPick items from a list of your bags and armoury chest, grouped by item type (search, filter by item level, or select everything an action works on), or right-click an item and choose \"Add to Bulk Selection\". Then choose what to do with them: Desynthesize, Discard, Extract Materia, Aetherial Reduction, or any entry of the item menu by its name. While a retainer or your saddlebag is open, you can also entrust items to it or take them out in bulk; a move only starts if there's room for every item. The plugin opens each item's menu, picks the entry and answers the game's confirmation for you, one item at a time.\n\nItems saved in a gear set are skipped by default. Discarding asks you once more before it starts, and a run stops if you enter combat or change zones. You can also sort your bags and armoury chest from the window. Open it with /bulkitems.",
     "Punchline": "Select many items in your bags and armoury chest, then desynthesize, discard, extract materia from, reduce, or run any item-menu entry on all of them.",
     "ApplicableVersion": "any",
@@ -31,10 +31,10 @@
     "IsHide": false,
     "IsTestingExclusive": false,
     "DownloadCount": 0,
-    "LastUpdate": 1797355323,
+    "LastUpdate": 1797356043,
     "DownloadLinkInstall": "https://raw.githubusercontent.com/Clair-songs/BulkItemActions/main/plugins/BulkItemActions/latest.zip",
     "DownloadLinkUpdate": "https://raw.githubusercontent.com/Clair-songs/BulkItemActions/main/plugins/BulkItemActions/latest.zip",
     "DownloadLinkTesting": "https://raw.githubusercontent.com/Clair-songs/BulkItemActions/main/plugins/BulkItemActions/latest.zip",
-    "Changelog": "The item card now shows the item's stats: damage, auto-attack and delay for weapons, block for shields, defense, and bonuses such as Strength or Control, with the HQ bonus included. The card stands apart from the window: a lighter background, a border in the item's rarity colour and a soft shadow."
+    "Changelog": "Item card fixes: crafting and gathering tools no longer show weapon damage (the game doesn't either), numbers always read like 2.24 and 1,243 gil whatever your PC's region, and the card's shadow no longer flashes before the card appears."
   }
 ]
