@@ -13,8 +13,8 @@ using Dalamud.Interface.Windowing;
 namespace BulkItemActions;
 
 /// <summary>
-/// The window's colours, as the preview showed them (dark): a dark grey card, near-white text, muted
-/// grey for what's secondary, outline buttons, and tinted pills for what needs your attention.
+/// The window's colours (dark): a dark grey card, near-white text, muted grey for what's secondary,
+/// outline buttons, tinted pills for what needs your attention, and a lighter card for the item card.
 /// </summary>
 internal static class Palette
 {
@@ -55,8 +55,9 @@ internal static class Palette
 }
 
 /// <summary>
-/// The window, laid out as the preview: the action (with Sort and Options on the right), the search
-/// row, your items grouped by item type, and a footer with the selection count and the Run button.
+/// The window: the action (with Sort and Options on the right); the search row (search, the places,
+/// Categories and Filters); your items, grouped by item type unless that's off, with a card on hover;
+/// and a footer with the selection count and the Run button.
 /// </summary>
 public sealed class MainWindow : Window
 {
@@ -103,7 +104,7 @@ public sealed class MainWindow : Window
 
     public override void OnOpen() => lastScan = DateTime.MinValue;
 
-    /// <summary>The preview's look, for this window (and its popups) only.</summary>
+    /// <summary>The plugin's look (see <see cref="Palette"/>), for this window and its popups only.</summary>
     public override void PreDraw()
     {
         Color(ImGuiCol.WindowBg, Palette.Card);
@@ -200,7 +201,7 @@ public sealed class MainWindow : Window
         DrawDiscardPopup();
     }
 
-    /// <summary>Outline buttons and fields, as the preview's controls.</summary>
+    /// <summary>Outline buttons and fields.</summary>
     private static IDisposable Outlined() =>
         new DisposableGroup(ImRaii.PushStyle(ImGuiStyleVar.FrameBorderSize, 1f), ImRaii.PushColor(ImGuiCol.Border, Palette.ButtonBorder));
 
@@ -978,7 +979,7 @@ public sealed class MainWindow : Window
     private static bool Pickable(BagItem i, bool protect) => !(protect && i.InGearSet);
 
     /// <summary>
-    /// An item type's header row, as the preview: a box that ticks (or clears) every item of the type,
+    /// An item type's header row: a box that ticks (or clears) every item of the type,
     /// shown half-ticked when only some are; the arrow and name, which fold it; and its counts. The whole
     /// row folds it too. Returns whether it's open.
     /// </summary>

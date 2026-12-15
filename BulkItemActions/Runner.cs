@@ -11,8 +11,9 @@ public readonly record struct RunNote(string Item, string Text, bool Ok);
 
 /// <summary>
 /// Runs an action on the selected items, one at a time, from the framework update: opens the item's
-/// menu from the bag or armoury window, picks the entry, answers the dialog that follows, and waits for
-/// the item to change (gone, one fewer, or spiritbond reset) and the character to be free again.
+/// menu from the window it's in (bags, armoury chest, retainer or saddlebag), picks the entry, answers
+/// the dialog that follows, and waits for the item to change (gone, moved, one fewer, or spiritbond
+/// reset) and the character to be free again.
 /// </summary>
 public sealed class Runner
 {
