@@ -1114,12 +1114,21 @@ public sealed class MainWindow : Window
         ImGui.TableNextColumn();
         var picked = selection.Contains(i.Key);
         var inTrade = trade.Contains(i.Key);
+        // A click anywhere on the row ticks it too. The box comes first, so a click on it is the box's alone.
         using (ImRaii.Disabled(runner.Running || inTrade || (!Pickable(i, protect) && !picked)))
         {
             if (ImGui.Checkbox($"##pick{(int)i.Container}_{i.Slot}", ref picked)) selection.Toggle(i.Key);
-        }
 
-        ImGui.TableNextColumn();
+            ImGui.TableNextColumn();
+            // The row's text starts a frame's padding down (level with the box); the clickable area starts
+            // at the row's top, and the contents are drawn over it.
+            var start = ImGui.GetCursorPos();
+            var padding = ImGui.GetStyle().FramePadding.Y;
+            ImGui.SetCursorPos(start with { Y = start.Y - padding });
+            if (ImGui.Selectable($"##row{(int)i.Container}_{i.Slot}", false, ImGuiSelectableFlags.SpanAllColumns, new Vector2(0, ImGui.GetFrameHeight())))
+                selection.Toggle(i.Key);
+            ImGui.SetCursorPos(start with { Y = start.Y + padding });
+        }
         if (indent > 0) ImGui.SetCursorPosX(ImGui.GetCursorPosX() + indent);
         // The icon and name are one group, so hovering either shows the item's card.
         using (ImRaii.Group())

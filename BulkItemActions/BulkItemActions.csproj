@@ -6,7 +6,7 @@
     bin\x64\Release\BulkItemActions\latest.zip.
   -->
   <PropertyGroup>
-    <Version>0.1.35.0</Version>
+    <Version>0.1.36.0</Version>
     <AssemblyName>BulkItemActions</AssemblyName>
     <RootNamespace>BulkItemActions</RootNamespace>
     <Description>Select many items in your bags and armoury chest, then desynthesize, discard, extract materia from, reduce, or run any item-menu entry on all of them.</Description>
