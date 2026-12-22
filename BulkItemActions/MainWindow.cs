@@ -741,7 +741,7 @@ public sealed class MainWindow : Window
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Never desynthesize, discard, reduce or trade an item that's saved in one of your gear sets.");
 
         var rarity = config.ColorByRarity;
-        if (ImGui.Checkbox("Colour item names by rarity", ref rarity))
+        if (ImGui.Checkbox("Color item names by rarity", ref rarity))
         {
             config.ColorByRarity = rarity;
             config.Save();
@@ -894,7 +894,7 @@ public sealed class MainWindow : Window
             }
         }
         ImGui.TextColored(Palette.Warning, "Each trade is completed for you, whatever the other player offers, even nothing.");
-        ImGui.TextColored(Palette.Muted, "This can't be undone. The run stops if a trade is canceled or not accepted.");
+        ImGui.TextColored(Palette.Muted, "This can't be undone. The run stops if a trade is canceled or a request isn't accepted.");
         using (ImRaii.PushColor(ImGuiCol.Button, Palette.Tint(Palette.Accent)).Push(ImGuiCol.Text, Palette.Accent))
         {
             if (ImGui.Button("Trade them", new Vector2(140, 0)))

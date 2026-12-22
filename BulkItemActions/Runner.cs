@@ -415,7 +415,7 @@ public sealed class Runner
                 if (action == BulkActionKind.Trade)
                 {
                     if (GameUi.OfferInTrade(now.Container, now.Slot)) Go(Step.FollowUp);
-                    else Stop("Couldn't put items in the trade.");
+                    else Stop("Couldn't put the item into the trade.");
                     break;
                 }
                 GameUi.OpenItemMenu(now.Container, now.Slot, owner);
@@ -741,7 +741,7 @@ public sealed class Runner
         }
         if (action == BulkActionKind.Trade && InStep > TradeTimeout)
         {
-            Fail("it didn't go in the trade (the game may not allow it).");
+            Fail("it didn't go into the trade (the game may not allow it).");
             return;
         }
         if (InStep > ItemTimeout)
