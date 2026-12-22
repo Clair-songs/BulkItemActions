@@ -77,7 +77,7 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>Group the list by item type (the game's own types: Head, Lumber, Ingredient...).</summary>
     public bool GroupByType { get; set; } = true;
 
-    /// <summary>The item types folded shut in the list (ItemUICategory rows; 0 is "Other").</summary>
+    /// <summary>The item types folded shut in the list (<see cref="ItemInfo.CategoryId"/>; 0 is "Other").</summary>
     public HashSet<uint> ClosedCategories { get; set; } = [];
 
     /// <summary>How the Sort buttons sort your bags and armoury chest (an /itemsort condition).</summary>

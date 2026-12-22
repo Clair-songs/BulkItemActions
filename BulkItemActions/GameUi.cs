@@ -142,12 +142,13 @@ public static unsafe class GameUi
         var addon = Ready(Windows.Trade);
         if (addon == null || addon->UldManager.NodeList == null) return false;
         var text = AddonText(Windows.TradeButtonText);
+        if (text.Length == 0) return false;
         for (var i = 0; i < addon->UldManager.NodeListCount; i++)
         {
             var node = addon->UldManager.NodeList[i];
             var button = node == null || !node->IsVisible() ? null : node->GetAsAtkComponentButton();
             if (button == null || button->ButtonTextNode == null || !button->IsEnabled) continue;
-            if (text.Length == 0 || Squeeze(button->ButtonTextNode->NodeText.ToString()) != text) continue;
+            if (Squeeze(button->ButtonTextNode->NodeText.ToString()) != text) continue;
             var click = node->AtkEventManager.Event;
             if (click == null) return false;
             addon->ReceiveEvent(click->State.EventType, (int)click->Param, click);

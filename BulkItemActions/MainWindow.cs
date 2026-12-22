@@ -766,7 +766,7 @@ public sealed class MainWindow : Window
 
         ImGui.Separator();
         ImGui.TextColored(Palette.Muted, "Menu entry names, if your game isn't in English (leave empty for the English name)");
-        foreach (var kind in BulkActions.All.Where(k => k != BulkActionKind.MenuEntry))
+        foreach (var kind in BulkActions.All.Where(k => k is not (BulkActionKind.MenuEntry or BulkActionKind.Trade))) // neither uses one
         {
             var text = config.MenuLabels.TryGetValue(kind, out var t) ? t : string.Empty;
             ImGui.SetNextItemWidth(160);
@@ -1087,9 +1087,9 @@ public sealed class MainWindow : Window
         return true;
     }
 
-    /// <summary>Can the item be ticked (not kept back as a gear-set item, nor, for a trade, untradable)?</summary>
+    /// <summary>Can the item be ticked (not kept back as a gear-set item, nor, for a trade, one that can't be traded)?</summary>
     private bool Pickable(BagItem i, bool protect) =>
-        !(protect && i.InGearSet) && !(config.Action == BulkActionKind.Trade && i.Info.Untradable);
+        !(protect && i.InGearSet) && !(config.Action == BulkActionKind.Trade && !i.Tradable);
 
     /// <summary>
     /// An item type's header row: a box that ticks (or clears) every item of the type,
@@ -1196,10 +1196,10 @@ public sealed class MainWindow : Window
             ImGui.SameLine();
             Pill("in trade", Palette.Working);
         }
-        if (config.Action == BulkActionKind.Trade && i.Info.Untradable)
+        if (config.Action == BulkActionKind.Trade && !i.Tradable)
         {
             ImGui.SameLine();
-            Pill("untradable", Palette.Warning);
+            Pill("can't be traded", Palette.Warning);
         }
         if (i.InGearSet)
         {
@@ -1419,7 +1419,7 @@ public sealed class MainWindow : Window
         if (i.Info.CanDesynth) tags.Add(("Can be desynthesized", Palette.Success));
         if (i.Info.CanReduce) tags.Add(("Can be reduced", Palette.Success));
         if (!i.Info.Collectable && i.Spiritbond >= 10000) tags.Add(("Spiritbond 100%", Palette.Success));
-        if (d.OnMarket && !i.Info.Untradable) tags.Add(("Can be sold on the market board", Palette.Success));
+        if (d.OnMarket && i.Tradable) tags.Add(("Can be sold on the market board", Palette.Success));
         if (i.InGearSet) tags.Add(("In a gear set", Palette.Warning));
         if (!i.Info.Collectable && i.Spiritbond is > 0 and < 10000) tags.Add(($"Spiritbond {i.Spiritbond / 100}%", Palette.Muted));
         if (i.Info.Collectable) tags.Add((i.Spiritbond > 0 ? $"Collectable · collectability {i.Spiritbond}" : "Collectable", Palette.Warning));

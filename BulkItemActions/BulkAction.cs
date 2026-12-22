@@ -126,7 +126,7 @@ public static class BulkActions
         BulkActionKind.Discard => !item.Info.Indisposable,
         BulkActionKind.ExtractMateria => item.Spiritbond >= 10000,
         BulkActionKind.AetherialReduction => item.Info.CanReduce,
-        BulkActionKind.Trade => !item.Info.Untradable,
+        BulkActionKind.Trade => item.Tradable,
         _ => true,
     };
 }

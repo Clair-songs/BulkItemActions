@@ -54,7 +54,7 @@ public enum Storage
 }
 
 /// <summary>An item in your bags, armoury chest, or an open retainer or saddlebag, as the list shows it.</summary>
-public sealed record BagItem(ItemKey Key, int Quantity, ushort Spiritbond, ItemInfo Info, bool InGearSet, Melded[] Materia)
+public sealed record BagItem(ItemKey Key, int Quantity, ushort Spiritbond, ItemInfo Info, bool InGearSet, Melded[] Materia, bool Tradable)
 {
     public InventoryType Container => Key.Container;
     public int Slot => Key.Slot;
@@ -369,10 +369,24 @@ public static unsafe class Bags
                 if (id == 0) continue;
                 list.Add(new BagItem(
                     new ItemKey(t, i, id, item->IsHighQuality()), (int)item->GetQuantity(),
-                    item->GetSpiritbondOrCollectability(), Info(id), gearSets.Contains(id), Materia(item)));
+                    item->GetSpiritbondOrCollectability(), Info(id), gearSets.Contains(id), Materia(item), CanTrade(item)));
             }
         }
         return list;
+    }
+
+    /// <summary>
+    /// Can this very item be traded or sold to other players? Not if its kind can't be, nor once it has any
+    /// spiritbond (it's been worn; for a collectable, the same field is its collectability) or a glamour.
+    /// </summary>
+    private static bool CanTrade(InventoryItem* item) =>
+        !Info(item->GetBaseItemId()).Untradable && item->GetSpiritbondOrCollectability() == 0 && item->GetGlamourId() == 0;
+
+    /// <summary>Can the item in this slot be traded? (True for an empty slot: a run skips those by itself.)</summary>
+    public static bool CanTrade(ItemKey key)
+    {
+        var item = Slot(key.Container, key.Slot);
+        return item == null || CanTrade(item);
     }
 
     /// <summary>What a slot holds now, or null when it's empty.</summary>

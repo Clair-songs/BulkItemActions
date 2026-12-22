@@ -172,13 +172,13 @@ public sealed class Runner
         return BulkActions.IsMove(kind) ? RoomProblem(kind, picks) : null;
     }
 
-    /// <summary>For a trade: none open, your side locked in, something that can't be traded, or no room left in it.</summary>
+    /// <summary>For a trade: none open, your side locked in, something that can't be traded, or something in it that isn't selected.</summary>
     private string? TradeProblem(List<ItemKey> picks)
     {
         if (trade.Settling) return "Checking what was traded.";
         if (trade.Open is not { } open) return "Open a trade with a player first.";
         if (open.Locked) return "You've locked in this trade. Finish or cancel it in the game.";
-        var untradable = picks.Count(k => Bags.Info(k.ItemId).Untradable);
+        var untradable = picks.Count(k => !Bags.CanTrade(k));
         if (untradable > 0)
             return $"{untradable} of the selected items can't be traded. Deselect {(untradable == 1 ? "it" : "them")} first.";
         if (trade.Items.Any(i => !selection.Contains(i.Key)))
@@ -395,7 +395,7 @@ public sealed class Runner
                 quantitySent = false;
                 before = Bags.Peek(now.Container, now.Slot)!.Value;
                 var owner = OwnerWindow();
-                if (owner == 0)
+                if (owner == 0 && NeedsWindow)
                 {
                     shownWindow = false;
                     Go(Step.OpenWindow);
@@ -483,7 +483,7 @@ public sealed class Runner
             return;
         }
         Status = $"Locking in the trade with {partner}.";
-        if (GameUi.AnswerYes(TradeQuestions))
+        if (DateTime.Now - lastClick >= ClickGap && GameUi.AnswerYes(TradeQuestions))
         {
             Clicked();
             return;
@@ -494,13 +494,13 @@ public sealed class Runner
             stepStart = DateTime.Now;
             return;
         }
-        // A moment for the last item to settle, and between two presses.
-        if (open.Syncing || InStep < TimeSpan.FromMilliseconds(500) || DateTime.Now - lastClick < TimeSpan.FromSeconds(2)) return;
         if (InStep > ItemTimeout)
         {
             Stop("Couldn't lock in the trade. Finish or cancel this one yourself.");
             return;
         }
+        // A moment for the last item to settle, and between two presses.
+        if (open.Syncing || InStep < TimeSpan.FromMilliseconds(500) || DateTime.Now - lastClick < TimeSpan.FromSeconds(2)) return;
         if (TradeIsOurs(open) && GameUi.PressTrade()) Clicked();
     }
 
@@ -586,7 +586,7 @@ public sealed class Runner
             return;
         }
         if (requests >= 3 || (requests > 0 && DateTime.Now - requestedAt < TimeSpan.FromSeconds(4)) || Busy()) return;
-        if (Services.Objects.SearchByEntityId(partnerId) is not { } player || player.Name.TextValue != partner)
+        if (Services.Objects.SearchByEntityId(partnerId) == null)
         {
             Stop($"{partner} isn't nearby anymore.");
             return;
@@ -637,7 +637,7 @@ public sealed class Runner
             return;
         }
         shownWindow = false;
-        Go(OwnerWindow() != 0 ? Step.WaitFree : Step.OpenWindow);
+        Go(!NeedsWindow || OwnerWindow() != 0 ? Step.WaitFree : Step.OpenWindow);
     }
 
     private void FollowUp()
@@ -741,7 +741,6 @@ public sealed class Runner
         }
         if (action == BulkActionKind.Trade && InStep > TradeTimeout)
         {
-            if (GameUi.IsOpen(Windows.ContextMenu)) Windows.MenuCancel();
             Fail("it didn't go in the trade (the game may not allow it).");
             return;
         }
@@ -895,6 +894,9 @@ public sealed class Runner
 
     /// <summary>The slots other queued items point at (so one isn't taken for another when items moved).</summary>
     private HashSet<ItemKey> Taken() => queue.Select(q => q.Now).ToHashSet();
+
+    /// <summary>Does the item's own window have to be open? (Not for a trade, which takes items straight from their slots.)</summary>
+    private bool NeedsWindow => action != BulkActionKind.Trade;
 
     /// <summary>The window the current item's menu opens from (the one showing it), or 0 if it's shut.</summary>
     private uint OwnerWindow() => GameUi.WindowId(Windows.For(current.Now.Container));
