@@ -3,9 +3,9 @@
     "Author": "Clair-songs",
     "Name": "Bulk Item Actions",
     "InternalName": "BulkItemActions",
-    "AssemblyVersion": "0.1.34.0",
-    "Description": "Testing release: this plugin is new and hasn't been tried much in game yet. Start with a few items, and keep anything you care about out of a Discard run.\n\nPick items from a list of your bags and armoury chest, grouped by item type (search, filter by item level, or select everything an action works on), or right-click an item and choose \"Add to Bulk Selection\". Hover an item to see its card with its stats, melded materia and vendor price. Then choose what to do with them: Desynthesize, Discard, Extract Materia, Aetherial Reduction, or any entry of the item menu by its name. While a retainer or your saddlebag is open, you can also entrust items to it or take them out in bulk; a move only starts if there's room for every item. The plugin opens each item's menu, picks the entry and answers the game's confirmation for you, one item at a time.\n\nItems saved in a gear set are skipped by default. Discarding asks you once more before it starts, and a run stops if you enter combat, change zones or log out. You can also sort your bags and armoury chest from the window. Open it with /bulkitems.",
-    "Punchline": "Select many items in your bags and armoury chest, then desynthesize, discard, extract materia from, reduce, or run any item-menu entry on all of them.",
+    "AssemblyVersion": "0.1.42.0",
+    "Description": "Testing release: this plugin is new and hasn't been tried much in game yet. Start with a few items, and keep anything you care about out of a Discard or Trade run.\n\nPick items from a list of your bags and armoury chest, grouped by item type (search by name, or by job to find its weapons, filter by item level, or select everything an action works on), or right-click an item and choose \"Add to Bulk Selection\". Hover an item to see its card with its stats, melded materia and vendor price. Then choose what to do with them: Desynthesize, Discard, Extract Materia, Aetherial Reduction, or any entry of the item menu by its name. While a retainer or your saddlebag is open, you can also entrust items to it or take them out in bulk; a move only starts if there's room for every item. While a trade with another player is open, you can give that player everything you picked, plus gil: the plugin completes the trade and requests the next one, five items and up to 1,000,000 gil at a time, accepting whatever they offer. The plugin opens each item's menu, picks the entry and answers the game's confirmation for you, one item at a time.\n\nItems saved in a gear set are skipped by default. Discarding and trading ask you once more before they start, and a run stops if you enter combat, change zones or log out. You can also sort your bags and armoury chest from the window. Open it with /bulkitems.",
+    "Punchline": "Select many items in your bags and armoury chest, then desynthesize, discard, reduce, trade or extract materia from all of them, or run any item-menu entry on them.",
     "ApplicableVersion": "any",
     "RepoUrl": "https://github.com/Clair-songs/BulkItemActions",
     "Tags": [
@@ -17,7 +17,8 @@
       "aetherial reduction",
       "bulk",
       "retainer",
-      "saddlebag"
+      "saddlebag",
+      "trade"
     ],
     "CategoryTags": [
       "utility"
@@ -31,10 +32,10 @@
     "IsHide": false,
     "IsTestingExclusive": false,
     "DownloadCount": 0,
-    "LastUpdate": 1797356376,
+    "LastUpdate": 1797920793,
     "DownloadLinkInstall": "https://raw.githubusercontent.com/Clair-songs/BulkItemActions/main/plugins/BulkItemActions/latest.zip",
     "DownloadLinkUpdate": "https://raw.githubusercontent.com/Clair-songs/BulkItemActions/main/plugins/BulkItemActions/latest.zip",
     "DownloadLinkTesting": "https://raw.githubusercontent.com/Clair-songs/BulkItemActions/main/plugins/BulkItemActions/latest.zip",
-    "Changelog": "The item card shows the materia melded into an item, each with what it adds, plus any empty slots. The README and this description are brought up to date."
+    "Changelog": "New: Trade. Open a trade with a player, tick your items or enter an amount of gil, and the plugin completes the trade, then requests the next one until everything is traded. It asks once first, and accepts whatever the other player offers, even nothing. New and untested: start with something cheap.\nFixed: moving items to and from your saddlebag and retainers.\nWeapons and tools are listed under Main hand and Off-hand; type a job's short name (DRK) in the search to show only its weapons and tools.\nClick anywhere on an item's row to select it."
   }
 ]
