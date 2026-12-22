@@ -190,7 +190,7 @@ public sealed class Runner
         if (trade.Items.Any(i => !selection.Contains(i.Key)))
             return "Something you haven't ticked is in the trade. Tick it or take it out first.";
         if (selection.Gil > Bags.Gil()) return $"You only have {Amount(Bags.Gil())}.";
-        return open.Gil > selection.Gil ? "There's more gil in the trade than you entered. Enter it here too, or take it out first." : null;
+        return open.Gil > selection.Gil ? "There's more gil in the trade than you entered. Enter the full amount here, or take the extra out." : null;
     }
 
     /// <summary>"2,500,000 gil".</summary>
@@ -241,6 +241,7 @@ public sealed class Runner
         queue.Clear();
         notes.Clear();
         batch.Clear();
+        if (kind == BulkActionKind.Trade) trade.Forget();
         foreach (var k in picks)
         {
             // Already in the trade, put there by hand: it goes with this trade as it is.
@@ -254,7 +255,6 @@ public sealed class Runner
         gilLeft = kind == BulkActionKind.Trade ? selection.Gil : 0;
         gilGiven = 0;
         batchGil = 0;
-        if (kind == BulkActionKind.Trade) trade.OfferedGil(0); // forget an earlier run's
         Total = picks.Count;
         Done = 0;
         Skipped = 0;
@@ -520,7 +520,7 @@ public sealed class Runner
                 return;
             }
             batchGil = amount;
-            Status = $"Putting {Amount(amount)} in the trade.";
+            Status = $"Putting {Amount(amount)} into the trade.";
             trade.OfferedGil(amount);
             Bags.SetTradeGil(amount);
         }

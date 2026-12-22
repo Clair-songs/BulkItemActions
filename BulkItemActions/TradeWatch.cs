@@ -40,6 +40,13 @@ public sealed class TradeWatch(Selection selection)
     /// <summary>A trade just closed and it isn't known yet whether its items and gil went.</summary>
     public bool Settling => Open == null && (offered.Count > 0 || offeredGil > 0);
 
+    /// <summary>For the start of a run: forgets what an earlier run put in this trade (you may have taken it out since).</summary>
+    public void Forget()
+    {
+        offered.Clear();
+        offeredGil = 0;
+    }
+
     public void Offered(ItemKey key, int quantity) => offered[key] = quantity;
 
     /// <summary>To be called before the gil is put in the trade.</summary>
@@ -95,9 +102,9 @@ public sealed class TradeWatch(Selection selection)
         foreach (var key in went) selection.Remove(key);
         LastWent = went.Count;
         Traded += went.Count;
-        // A trade goes through whole or not at all, so the gil went if any item did. Without items, your gil
-        // tells (it changes by what you gave and what you got).
-        LastGil = went.Count > 0 || Bags.Gil() != gilBefore ? offeredGil : 0;
+        // A trade goes through whole or not at all, so the gil went if the items did. Only without items does
+        // your gil tell (it changes by what you gave and what you got, but other things change it too).
+        LastGil = (offered.Count > 0 ? went.Count > 0 : Bags.Gil() != gilBefore) ? offeredGil : 0;
         selection.Gil = Math.Max(0, selection.Gil - LastGil);
         offeredGil = 0;
         offered.Clear();

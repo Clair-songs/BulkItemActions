@@ -634,7 +634,9 @@ public sealed class MainWindow : Window
         {
             if (ImGui.Button(label))
             {
-                if (count == 0 && gil == 0) ShowError("Select some items first: tick them in the list, or right-click an item and choose “Add to Bulk Selection”.");
+                if (count == 0 && gil == 0) ShowError(kind == BulkActionKind.Trade
+                    ? "Tick some items or enter an amount of gil first."
+                    : "Select some items first: tick them in the list, or right-click an item and choose “Add to Bulk Selection”.");
                 else if (kind == BulkActionKind.Discard) openDiscardPopup = true;
                 else if (kind == BulkActionKind.Trade) askTradeWith = trade.Open;
                 else ShowError(runner.Start(kind));
