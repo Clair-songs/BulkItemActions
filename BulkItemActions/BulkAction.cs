@@ -19,6 +19,9 @@ public enum BulkActionKind
     RetrieveFromRetainer,
     PlaceInSaddlebag,
     RemoveFromSaddlebag,
+
+    /// <summary>Puts items in the trade you have open with another player (you confirm it in the game).</summary>
+    Trade,
 }
 
 /// <summary>The actions' names, menu texts, and which items each one works on.</summary>
@@ -28,14 +31,15 @@ public static class BulkActions
     {
         BulkActionKind.Desynthesize, BulkActionKind.Discard, BulkActionKind.ExtractMateria,
         BulkActionKind.AetherialReduction, BulkActionKind.EntrustToRetainer, BulkActionKind.RetrieveFromRetainer,
-        BulkActionKind.PlaceInSaddlebag, BulkActionKind.RemoveFromSaddlebag, BulkActionKind.MenuEntry,
+        BulkActionKind.PlaceInSaddlebag, BulkActionKind.RemoveFromSaddlebag, BulkActionKind.Trade,
+        BulkActionKind.MenuEntry,
     };
 
     /// <summary>The action's name in the window (the English menu entry's text, for the built-in ones).</summary>
     public static string Title(BulkActionKind kind) =>
         kind == BulkActionKind.MenuEntry ? "Menu entry by name" : EnglishLabel(kind);
 
-    /// <summary>The entry's text in the English client's item menu.</summary>
+    /// <summary>The action's name in English: its entry in the English client's item menu.</summary>
     public static string EnglishLabel(BulkActionKind kind) => kind switch
     {
         BulkActionKind.Desynthesize => "Desynthesize",
@@ -44,8 +48,9 @@ public static class BulkActions
         BulkActionKind.AetherialReduction => "Aetherial Reduction",
         BulkActionKind.EntrustToRetainer => "Entrust to Retainer",
         BulkActionKind.RetrieveFromRetainer => "Retrieve from Retainer",
-        BulkActionKind.PlaceInSaddlebag => "Place in Saddlebag",
+        BulkActionKind.PlaceInSaddlebag => "Add to Saddlebag",
         BulkActionKind.RemoveFromSaddlebag => "Remove from Saddlebag",
+        BulkActionKind.Trade => "Trade",
         _ => string.Empty,
     };
 
@@ -56,13 +61,34 @@ public static class BulkActions
         return config.MenuLabels.TryGetValue(kind, out var own) && !string.IsNullOrWhiteSpace(own) ? own.Trim() : EnglishLabel(kind);
     }
 
-    /// <summary>Does the action use the item up (so gear-set items are kept back)?</summary>
-    public static bool UsesItemUp(BulkActionKind kind) =>
-        kind is BulkActionKind.Desynthesize or BulkActionKind.Discard or BulkActionKind.AetherialReduction;
+    /// <summary>
+    /// The menu entries a run accepts, best first. The saddlebag has one for the whole stack ("Add All to
+    /// Saddlebag") and one that asks how many; the first is used wherever the menu has it.
+    /// </summary>
+    public static string[] Labels(Configuration config, BulkActionKind kind)
+    {
+        var label = Label(config, kind);
+        if (label != EnglishLabel(kind)) return [label];
+        return kind switch
+        {
+            BulkActionKind.PlaceInSaddlebag => ["Add All to Saddlebag", label],
+            BulkActionKind.RemoveFromSaddlebag => ["Remove All from Saddlebag", label],
+            _ => [label],
+        };
+    }
 
-    /// <summary>Does the run press Yes on a yes/no box that follows the menu entry?</summary>
-    public static bool PressesYes(BulkActionKind kind, Configuration config) =>
-        kind != BulkActionKind.MenuEntry || config.CustomPressesYes;
+    /// <summary>Does the action use the item up or give it away (so gear-set items are kept back)?</summary>
+    public static bool UsesItemUp(BulkActionKind kind) =>
+        kind is BulkActionKind.Desynthesize or BulkActionKind.Discard or BulkActionKind.AetherialReduction
+            or BulkActionKind.Trade;
+
+    /// <summary>Does the run press Yes on a yes/no box that follows? (Never in a trade: those are yours to answer.)</summary>
+    public static bool PressesYes(BulkActionKind kind, Configuration config) => kind switch
+    {
+        BulkActionKind.MenuEntry => config.CustomPressesYes,
+        BulkActionKind.Trade => false,
+        _ => true,
+    };
 
     /// <summary>Does the action take one of a stack at a time (so "whole stacks" goes round again)?</summary>
     public static bool OneAtATime(BulkActionKind kind) =>
@@ -100,6 +126,7 @@ public static class BulkActions
         BulkActionKind.Discard => !item.Info.Indisposable,
         BulkActionKind.ExtractMateria => item.Spiritbond >= 10000,
         BulkActionKind.AetherialReduction => item.Info.CanReduce,
+        BulkActionKind.Trade => !item.Info.Untradable,
         _ => true,
     };
 }

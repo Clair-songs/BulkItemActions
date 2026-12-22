@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using Dalamud.Game.ClientState.Conditions;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.UI.Misc;
 using Lumina.Excel.Sheets;
@@ -22,6 +23,9 @@ public sealed record ItemInfo(
     string Name, uint Icon, uint ItemLevel, bool CanDesynth, bool CanReduce, bool Indisposable,
     bool Untradable, bool Unique, bool Collectable, uint CategoryId, string Category, int CategoryOrder,
     byte Rarity);
+
+/// <summary>An item on your side of a trade.</summary>
+public readonly record struct TradeItem(uint ItemId, bool Hq);
 
 /// <summary>A materia melded into an item: its row in the Materia sheet and its grade (0 = I).</summary>
 public readonly record struct Melded(ushort Id, byte Grade);
@@ -377,7 +381,7 @@ public static unsafe class Bags
 
     /// <summary>
     /// The containers a move into that storage can fill: the retainer's pages; the (free) saddlebag's
-    /// pages, not the paid one's, until it's known which one "Place in Saddlebag" fills; your bags (not the
+    /// pages, not the paid one's, until it's known which one "Add to Saddlebag" fills; your bags (not the
     /// armoury chest, which only some items may go to).
     /// </summary>
     private static InventoryType[] Destination(Storage to) => to switch
@@ -424,6 +428,29 @@ public static unsafe class Bags
             }
         }
         return false;
+    }
+
+    /// <summary>The most items one trade holds on each side (gil has a slot of its own).</summary>
+    public const int TradeSlots = 5;
+
+    /// <summary>The trade open with another player: who it's with, and whether you've locked in your side; or null.</summary>
+    public static (string Partner, bool Locked)? ActiveTrade()
+    {
+        var mgr = InventoryManager.Instance();
+        if (mgr == null || !Services.Condition[ConditionFlag.TradeOpen] || !GameUi.IsOpen(Windows.Trade)) return null;
+        var locked = mgr->TradeLocalState is TradeState.LockedIn or TradeState.WaitingForConfirmation or TradeState.Confirmed;
+        return (mgr->TradePartnerNameString, locked);
+    }
+
+    /// <summary>The items on your side of the open trade.</summary>
+    public static List<TradeItem> TradeItems()
+    {
+        var list = new List<TradeItem>();
+        var mgr = InventoryManager.Instance();
+        if (mgr == null) return list;
+        foreach (ref var item in mgr->TradeItemsLocal[..TradeSlots])
+            if (!item.IsEmpty() && item.GetBaseItemId() is var id and not 0) list.Add(new TradeItem(id, item.IsHighQuality()));
+        return list;
     }
 
     /// <summary>The items saved in any of your gear sets (base item ids).</summary>

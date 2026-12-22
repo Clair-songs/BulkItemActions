@@ -119,6 +119,37 @@ public static unsafe class GameUi
         return true;
     }
 
+    /// <summary>
+    /// Offers an item in the open trade the way a right-click on it does, when the trade window has taken
+    /// over right-clicks (the game then skips the item menu). False if it hasn't: its menu has "Trade".
+    /// </summary>
+    public static bool OfferInTrade(FFXIVClientStructs.FFXIV.Client.Game.InventoryType container, int slot)
+    {
+        var menu = AgentInventoryContext.Instance();
+        var trade = AgentTrade.Instance();
+        if (menu == null || trade == null) return false;
+        var info = menu->ContextCallbackInfos;
+        if (info == null || !info->IsCustomItemContextMenu || info->Handler != &trade->InventoryContextEvent) return false;
+        info->Handler->HandleCallback((uint)slot, container, default, info->CallbackParam);
+        return true;
+    }
+
+    /// <summary>
+    /// Does the open "how many?" box go up to exactly this many (so it's asking about this stack, not about
+    /// gil or anything else)? The highest number a box takes is among its first values.
+    /// </summary>
+    public static bool AsksUpTo(int quantity)
+    {
+        var a = Ready(Windows.Quantity);
+        if (a == null || a->AtkValues == null) return false;
+        for (var i = 0; i < Math.Min(8, (int)a->AtkValuesCount); i++)
+        {
+            var v = a->AtkValues[i];
+            if (v.Type is AtkValueType.Int or AtkValueType.UInt && v.UInt == (uint)quantity) return true;
+        }
+        return false;
+    }
+
     /// <summary>Opens a game window through its agent (the bags, the armoury chest).</summary>
     public static void ShowAgent(AgentId id)
     {
@@ -188,6 +219,11 @@ public static class Windows
     public const string PurifyResult = "PurifyResult";
     public const string PurifyAuto = "PurifyAutoDialog";
 
+    /// <summary>The trade with another player. A run never clicks anything in it: locking in and confirming are yours.</summary>
+    public const string Trade = "Trade";
+    /// <summary>"How many?", for part of a stack (and for gil).</summary>
+    public const string Quantity = "InputNumeric";
+
     /// <summary>The bag windows, whichever layout you use; a bag item's menu opens "from" the open one.</summary>
     public static readonly string[] BagWindows = { "Inventory", "InventoryLarge", "InventoryExpansion" };
     public static readonly string[] ArmouryWindows = { "ArmouryBoard" };
@@ -202,7 +238,7 @@ public static class Windows
     /// <summary>Every window a run waits on or answers (none of them open means the game is ready).</summary>
     public static readonly string[] Dialogs =
     {
-        ContextMenu, YesNo, SalvageDialog, SalvageResult, SalvageAuto, MaterializeDialog, PurifyResult, PurifyAuto,
+        ContextMenu, YesNo, Quantity, SalvageDialog, SalvageResult, SalvageAuto, MaterializeDialog, PurifyResult, PurifyAuto,
     };
 
     // Clicks: (window, close, values).
@@ -210,6 +246,7 @@ public static class Windows
     public static void MenuCancel() => GameUi.Fire(ContextMenu, true, 0, -1, 0u, null, null);
     public static void Yes() => GameUi.Fire(YesNo, true, 0);
     public static void No() => GameUi.Fire(YesNo, true, 1);
+    public static void EnterQuantity(int quantity) => GameUi.Fire(Quantity, true, quantity);
     public static void Desynthesize() => GameUi.Fire(SalvageDialog, true, 0, false);
     public static void Extract() => GameUi.Fire(MaterializeDialog, true, 0);
 }

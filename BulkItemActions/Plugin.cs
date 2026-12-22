@@ -16,6 +16,7 @@ public sealed class Plugin : IDalamudPlugin
 
     private readonly WindowSystem windows = new("BulkItemActions");
     private readonly Selection selection = new();
+    private readonly TradeWatch trade;
     private readonly Runner runner;
     private readonly MainWindow main;
     private readonly ContextMenuHook menuHook;
@@ -25,8 +26,9 @@ public sealed class Plugin : IDalamudPlugin
         pluginInterface.Create<Services>();
         var config = Services.PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
         config.Migrate();
-        runner = new Runner(config, selection);
-        main = new MainWindow(runner, selection, config);
+        trade = new TradeWatch(selection);
+        runner = new Runner(config, selection, trade);
+        main = new MainWindow(runner, selection, trade, config);
         windows.AddWindow(main);
         menuHook = new ContextMenuHook(selection, runner, config, OpenWindow);
 
@@ -54,6 +56,7 @@ public sealed class Plugin : IDalamudPlugin
         try
         {
             if (!runner.Running) selection.DropStale();
+            trade.Update();
             runner.Tick();
         }
         catch (Exception ex)

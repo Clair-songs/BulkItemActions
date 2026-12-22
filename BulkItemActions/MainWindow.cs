@@ -57,7 +57,7 @@ internal static class Palette
 /// <summary>
 /// The window: the action (with Sort and Options on the right); the search row (search, the places,
 /// Categories and Filters); your items, grouped by item type unless that's off, with a card on hover;
-/// and a footer with the selection count and the Run button.
+/// for the Trade action, the open trade's five slots; and a footer with the selection count and the Run button.
 /// </summary>
 public sealed class MainWindow : Window
 {
@@ -71,6 +71,7 @@ public sealed class MainWindow : Window
 
     private readonly Runner runner;
     private readonly Selection selection;
+    private readonly TradeWatch trade;
     private readonly Configuration config;
 
     private List<BagItem> items = [];
@@ -91,11 +92,12 @@ public sealed class MainWindow : Window
     private int pushedColors;
     private int pushedVars;
 
-    public MainWindow(Runner runner, Selection selection, Configuration config)
+    public MainWindow(Runner runner, Selection selection, TradeWatch trade, Configuration config)
         : base("Bulk Item Actions##BulkItemActions")
     {
         this.runner = runner;
         this.selection = selection;
+        this.trade = trade;
         this.config = config;
         SizeConstraints = new WindowSizeConstraints { MinimumSize = new Vector2(660, 400), MaximumSize = new Vector2(2000, 2000) };
         Size = new Vector2(760, 660);
@@ -175,7 +177,8 @@ public sealed class MainWindow : Window
             items = Services.ClientState.IsLoggedIn ? Bags.Scan() : [];
             retainer = Bags.ActiveRetainer();
             saddlebagOpen = Bags.SaddlebagOpen;
-            if (!runner.Running) selection.Prune(items);
+            // Not during a trade: what's in it is let go only once it's known to have gone.
+            if (!runner.Running && trade.Open == null && !trade.Settling) selection.Prune(items);
         }
         if (startError != null && selection.Count != errorSelectionCount) startError = null;
 
@@ -196,7 +199,9 @@ public sealed class MainWindow : Window
         }
         // The list fills the window down to the footer.
         var footerHeight = ImGui.GetFrameHeight() + ImGui.GetStyle().ItemSpacing.Y * 2;
-        DrawList(shown, footerHeight);
+        var trading = config.Action == BulkActionKind.Trade;
+        DrawList(shown, footerHeight + (trading ? TradeBoxHeight + ImGui.GetStyle().ItemSpacing.Y : 0));
+        if (trading) DrawTradeBox();
         using (Outlined()) DrawFooter();
         DrawDiscardPopup();
     }
@@ -257,9 +262,17 @@ public sealed class MainWindow : Window
             if (ImGui.IsItemHovered()) ImGui.SetTooltip("Answers Yes for you when the entry asks a yes/no question. When off, you answer each one yourself.");
         }
 
+        if (config.Action == BulkActionKind.Trade)
+        {
+            ImGui.SameLine();
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextColored(trade.Open != null ? Palette.Success : Palette.Muted,
+                trade.Open is { } t ? $"Trading with {t.Partner}" : "No trade open");
+        }
+
         // What's open for moves: the retainer you're talking to, your saddlebag (or, for a move, neither).
         var open = retainer is { } r ? $"Retainer open: {r.Name}" : saddlebagOpen ? "Saddlebag open" : null;
-        if (open != null || BulkActions.IsMove(config.Action))
+        if (config.Action != BulkActionKind.Trade && (open != null || BulkActions.IsMove(config.Action)))
         {
             ImGui.SameLine();
             ImGui.AlignTextToFramePadding();
@@ -543,7 +556,7 @@ public sealed class MainWindow : Window
             BulkActionKind.MenuEntry => entry.Length > 0 ? $"Run “{entry}” on" : "Run on",
             BulkActionKind.EntrustToRetainer => "Entrust",
             BulkActionKind.RetrieveFromRetainer => "Retrieve",
-            BulkActionKind.PlaceInSaddlebag => "Place",
+            BulkActionKind.PlaceInSaddlebag => "Add",
             BulkActionKind.RemoveFromSaddlebag => "Remove",
             _ => BulkActions.Title(kind),
         };
@@ -552,11 +565,11 @@ public sealed class MainWindow : Window
         {
             BulkActionKind.EntrustToRetainer => $" to {retainerName}",
             BulkActionKind.RetrieveFromRetainer => $" from {retainerName}",
-            BulkActionKind.PlaceInSaddlebag => " in the saddlebag",
+            BulkActionKind.PlaceInSaddlebag => " to the saddlebag",
             BulkActionKind.RemoveFromSaddlebag => " from the saddlebag",
             _ => "",
         };
-        var label = $"{what} {count} item{(count == 1 ? "" : "s")}{where}###run";
+        var label = (kind == BulkActionKind.Trade ? TradeButton() : $"{what} {count} item{(count == 1 ? "" : "s")}{where}") + "###run";
         var runWidth = ButtonWidth(label);
         // Checked before the run, every frame: a move that can't finish (no room, a window shut, an item in
         // the wrong place) can't be started at all.
@@ -573,9 +586,10 @@ public sealed class MainWindow : Window
             if (selection.Count > 0)
             {
                 ImGui.SameLine();
-                if (Link("Clear")) selection.Clear();
+                if (Link("Clear")) selection.ClearWhere(k => !trade.Contains(k)); // what's in a trade stays ticked
             }
-            if (blocked != null)
+            // For a trade, the box above says what's in the way.
+            if (blocked != null && kind != BulkActionKind.Trade)
             {
                 ImGui.SameLine();
                 ImGui.TextColored(Palette.Muted, "·");
@@ -589,6 +603,11 @@ public sealed class MainWindow : Window
                 ImGui.SameLine();
                 if (Link("Last run")) ImGui.OpenPopup(LastRunPopup);
                 if (ImGui.IsItemHovered() && runner.Status.Length > 0) ImGui.SetTooltip(runner.Status);
+            }
+            if (kind == BulkActionKind.Trade && TradeCounts() is { Length: > 0 } counts)
+            {
+                ImGui.SameLine();
+                ClippedText($"· {counts}", Palette.Muted, ImGui.GetContentRegionAvail().X - runWidth - ImGui.GetStyle().ItemSpacing.X);
             }
         }
         DrawLastRunPopup();
@@ -609,6 +628,54 @@ public sealed class MainWindow : Window
             }
         }
         if (blocked != null && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip(blocked);
+    }
+
+    /// <summary>The Run button's text for a trade: how many items go in now, or that it's your turn to confirm.</summary>
+    private string TradeButton()
+    {
+        var waiting = selection.Ordered().Count(k => !trade.Contains(k));
+        if (trade.Open is { } open && (open.Locked || trade.Items.Count >= Bags.TradeSlots || (waiting == 0 && trade.Items.Count > 0)))
+            return "Waiting for you to confirm";
+        var next = Math.Min(waiting, Bags.TradeSlots - trade.Items.Count);
+        return waiting > next ? $"Put the next {next} in the trade" : $"Put {next} item{(next == 1 ? "" : "s")} in the trade";
+    }
+
+    /// <summary>"5 traded · 2 trades needed" (either part left out when it's nothing).</summary>
+    private string TradeCounts()
+    {
+        var trades = (selection.Count + Bags.TradeSlots - 1) / Bags.TradeSlots;
+        var parts = new List<string>();
+        if (trade.Traded > 0) parts.Add($"{trade.Traded} traded");
+        if (trades > 0) parts.Add($"{trades} trade{(trades == 1 ? "" : "s")} needed");
+        return string.Join(" · ", parts);
+    }
+
+    /// <summary>The trade box's height: a line of text and the row of slots, inside the window's padding.</summary>
+    private static float TradeBoxHeight =>
+        ImGui.GetTextLineHeight() * 2 + ImGui.GetStyle().ItemSpacing.Y + ImGui.GetStyle().CellPadding.Y * 2 + ImGui.GetStyle().WindowPadding.Y * 2 + 2;
+
+    /// <summary>For the Trade action, above the footer: what to do next, and the five slots of your side of the trade.</summary>
+    private void DrawTradeBox()
+    {
+        using var box = ImRaii.Child("##trade", new Vector2(-1, TradeBoxHeight), true, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse);
+        if (!box) return;
+
+        var blocked = selection.Count > 0 && !runner.Running ? runner.CannotStart(BulkActionKind.Trade) : null;
+        var text = runner.Running ? "Putting your items in the trade."
+            : blocked ?? (trade.Open == null ? "Open a trade with a player first."
+                : trade.Items.Count > 0 ? "Check the trade window, then confirm it in the game."
+                : "This trade is empty.");
+        ClippedText(text, trade.Items.Count > 0 ? Palette.Working : Palette.Muted, ImGui.GetContentRegionAvail().X);
+
+        using var table = ImRaii.Table("##tradeSlots", Bags.TradeSlots, ImGuiTableFlags.SizingStretchSame | ImGuiTableFlags.BordersInnerV);
+        if (!table) return;
+        for (var n = 0; n < Bags.TradeSlots; n++)
+        {
+            ImGui.TableNextColumn();
+            var filled = n < trade.Items.Count;
+            var name = filled ? Bags.Info(trade.Items[n].ItemId).Name + (trade.Items[n].Hq ? " \ue03c" : "") : "Empty";
+            ClippedText(name, filled ? Palette.Text : Palette.Muted, ImGui.GetContentRegionAvail().X);
+        }
     }
 
     /// <summary>
@@ -673,7 +740,7 @@ public sealed class MainWindow : Window
             config.ProtectGearSets = protect;
             config.Save();
         }
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Never desynthesize, discard or reduce an item that's saved in one of your gear sets.");
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Never desynthesize, discard, reduce or trade an item that's saved in one of your gear sets.");
 
         var rarity = config.ColorByRarity;
         if (ImGui.Checkbox("Colour item names by rarity", ref rarity))
@@ -971,12 +1038,13 @@ public sealed class MainWindow : Window
         if (!ImGui.CheckboxFlags(id, ref bits, 3)) return false;
         // Ticking adds every pickable item; clearing removes the whole set.
         if (bits == 3) foreach (var i in pickable) selection.Add(i.Key);
-        else foreach (var i in set) selection.Remove(i.Key);
+        else foreach (var i in set.Where(i => !trade.Contains(i.Key))) selection.Remove(i.Key);
         return true;
     }
 
-    /// <summary>Can the item be ticked (not kept back as a gear-set item)?</summary>
-    private static bool Pickable(BagItem i, bool protect) => !(protect && i.InGearSet);
+    /// <summary>Can the item be ticked (not kept back as a gear-set item, nor, for a trade, untradable)?</summary>
+    private bool Pickable(BagItem i, bool protect) =>
+        !(protect && i.InGearSet) && !(config.Action == BulkActionKind.Trade && i.Info.Untradable);
 
     /// <summary>
     /// An item type's header row: a box that ticks (or clears) every item of the type,
@@ -1045,7 +1113,8 @@ public sealed class MainWindow : Window
         ImGui.TableNextRow();
         ImGui.TableNextColumn();
         var picked = selection.Contains(i.Key);
-        using (ImRaii.Disabled(runner.Running || (!Pickable(i, protect) && !picked)))
+        var inTrade = trade.Contains(i.Key);
+        using (ImRaii.Disabled(runner.Running || inTrade || (!Pickable(i, protect) && !picked)))
         {
             if (ImGui.Checkbox($"##pick{(int)i.Container}_{i.Slot}", ref picked)) selection.Toggle(i.Key);
         }
@@ -1068,6 +1137,16 @@ public sealed class MainWindow : Window
             else ImGui.TextUnformatted(name);
         }
         if (!runner.Running && ImGui.IsItemHovered() && HoveredLongEnough(i.Key)) ItemCard(i);
+        if (inTrade)
+        {
+            ImGui.SameLine();
+            Pill("in trade", Palette.Working);
+        }
+        if (config.Action == BulkActionKind.Trade && i.Info.Untradable)
+        {
+            ImGui.SameLine();
+            Pill("untradable", Palette.Warning);
+        }
         if (i.InGearSet)
         {
             ImGui.SameLine();
