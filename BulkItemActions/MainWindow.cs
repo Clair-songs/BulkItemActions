@@ -331,7 +331,9 @@ public sealed class MainWindow : Window
         var filterWidth = IconButtonWidth(FontAwesomeIcon.Filter);
 
         ImGui.SetNextItemWidth(Math.Max(120, ImGui.GetContentRegionAvail().X - scopeWidth - categoriesWidth - filterWidth - spacing * 3));
-        ImGui.InputTextWithHint("##search", "Search", ref search, 64);
+        ImGui.InputTextWithHint("##search", "Name or job", ref search, 64);
+        if (ImGui.IsItemHovered() && !ImGui.IsItemActive())
+            ImGui.SetTooltip("Search by name, or type a job's short name (DRK, WHM, CRP) to show only its weapons and tools.");
 
         // The places, side by side: each one switches on and off by itself (lit: shown). All switches every
         // place on, and is lit when every place that's open is.
@@ -963,6 +965,8 @@ public sealed class MainWindow : Window
     private IEnumerable<BagItem> Shown()
     {
         var words = search.Trim();
+        // A job's short name shows that job's weapons, and nothing else ("WAR" isn't also "Warden's ...").
+        var job = Bags.IsJob(words);
         var shownPlaces = config.ShownPlaces;
         foreach (var i in items)
         {
@@ -970,7 +974,8 @@ public sealed class MainWindow : Window
             if (config.OnlyApplicable && !BulkActions.AppliesTo(config.Action, i)) continue;
             if (config.MinItemLevel > 0 && i.Info.ItemLevel < config.MinItemLevel) continue;
             if (config.MaxItemLevel > 0 && i.Info.ItemLevel > config.MaxItemLevel) continue;
-            if (words.Length > 0 && !i.Info.Name.Contains(words, StringComparison.OrdinalIgnoreCase)) continue;
+            if (job && !i.Info.WeaponJobs.Contains(words, StringComparer.OrdinalIgnoreCase)) continue;
+            if (!job && words.Length > 0 && !i.Info.Name.Contains(words, StringComparison.OrdinalIgnoreCase)) continue;
             yield return i;
         }
     }
@@ -1022,7 +1027,7 @@ public sealed class MainWindow : Window
     private static List<(uint Id, string Name, List<BagItem> Items)> Groups(List<BagItem> shown) =>
         shown.GroupBy(i => i.Info.CategoryId)
             .OrderBy(g => g.First().Info.CategoryOrder).ThenBy(g => g.First().Info.Category)
-            .Select(g => (g.Key, g.First().Info.Category, g.ToList()))
+            .Select(g => (g.Key, g.First().Info.Category, g.OrderBy(i => i.Info.TypeOrder).ToList()))
             .ToList();
 
     /// <summary>The place a container belongs to.</summary>
@@ -1287,7 +1292,7 @@ public sealed class MainWindow : Window
             {
                 var name = i.Info.Name + (i.Key.Hq ? " " : "");
                 ImGui.TextColored((config.ColorByRarity ? Palette.Rarity(i.Info.Rarity) : null) ?? Palette.Text, name);
-                ImGui.TextColored(Palette.Muted, i.Info.ItemLevel > 1 ? $"{i.Info.Category} · Item level {i.Info.ItemLevel}" : i.Info.Category);
+                ImGui.TextColored(Palette.Muted, i.Info.ItemLevel > 1 ? $"{i.Info.Type} · Item level {i.Info.ItemLevel}" : i.Info.Type);
             }
             if (d.EquipLevel > 0)
                 ImGui.TextColored(Palette.Muted, d.Jobs.Length > 0 ? $"Lv. {d.EquipLevel} · {d.Jobs}" : $"Lv. {d.EquipLevel}");

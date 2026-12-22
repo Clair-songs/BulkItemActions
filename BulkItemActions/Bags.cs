@@ -16,13 +16,19 @@ namespace BulkItemActions;
 public readonly record struct ItemKey(InventoryType Container, int Slot, uint ItemId, bool Hq);
 
 /// <summary>What the item sheet says about an item (read once per item).</summary>
-/// <param name="CategoryId">Its item type (an ItemUICategory row: Head, Lumber, Ingredient...), 0 if none.</param>
+/// <param name="CategoryId">
+/// The type it's listed under: its item type (an ItemUICategory row: Head, Lumber, Ingredient...), 0 if none;
+/// weapons and tools go under <see cref="Bags.MainHand"/> or <see cref="Bags.OffHand"/> instead.
+/// </param>
 /// <param name="CategoryOrder">Where the type comes in the game's own order of types.</param>
 /// <param name="Rarity">1 common (white), 2 green, 3 blue, 4 relic (purple), 7 aetherial (pink).</param>
+/// <param name="Type">Its own item type's name ("Dark Knight's Arm" for a weapon listed under Main hand).</param>
+/// <param name="TypeOrder">Where that type comes in the game's order (keeps each job's weapons together).</param>
+/// <param name="WeaponJobs">For a weapon or tool: the short names of the jobs that use it (none otherwise).</param>
 public sealed record ItemInfo(
     string Name, uint Icon, uint ItemLevel, bool CanDesynth, bool CanReduce, bool Indisposable,
     bool Untradable, bool Unique, bool Collectable, uint CategoryId, string Category, int CategoryOrder,
-    byte Rarity);
+    byte Rarity, string Type, int TypeOrder, string[] WeaponJobs);
 
 /// <summary>An item on your side of a trade: the slot it's in (it stays there until the trade is done), and how many are offered.</summary>
 public readonly record struct TradeItem(ItemKey Key, int Quantity);
@@ -122,7 +128,7 @@ public static unsafe class Bags
         return "Armoury · " + t switch
         {
             InventoryType.ArmoryMainHand => "Main hand",
-            InventoryType.ArmoryOffHand => "Off hand",
+            InventoryType.ArmoryOffHand => "Off-hand",
             InventoryType.ArmoryHead => "Head",
             InventoryType.ArmoryBody => "Body",
             InventoryType.ArmoryHands => "Hands",
@@ -152,6 +158,18 @@ public static unsafe class Bags
     /// <summary>The group for items with no item type.</summary>
     public const string OtherCategory = "Other";
 
+    /// <summary>The types weapons and tools are listed under, by the hand they go in (no item type of the game has these ids).</summary>
+    public const uint MainHand = 1_000_001;
+    public const uint OffHand = 1_000_002;
+
+    /// <summary>The short names of every class and job, in the game's language ("DRK").</summary>
+    private static readonly Lazy<HashSet<string>> jobNames = new(() =>
+        Services.Data.GetExcelSheet<ClassJob>().Select(j => j.Abbreviation.ExtractText()).Where(n => n.Length > 0)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase));
+
+    /// <summary>Is this exactly a class or job's short name (upper or lower case)?</summary>
+    public static bool IsJob(string text) => jobNames.Value.Contains(text);
+
     private static readonly Dictionary<uint, ItemInfo> infos = [];
 
     /// <summary>The item sheet's facts about an item (cached).</summary>
@@ -161,18 +179,27 @@ public static unsafe class Bags
         if (Services.Data.GetExcelSheet<Item>().TryGetRow(itemId, out var row))
         {
             var type = row.ItemUICategory.ValueNullable;
-            var category = type?.Name.ExtractText() ?? string.Empty;
+            var typeName = type?.Name.ExtractText() ?? string.Empty;
+            if (typeName.Length == 0) typeName = OtherCategory;
+            var typeOrder = typeName != OtherCategory && type is { } t ? (t.OrderMajor << 8) | t.OrderMinor : int.MaxValue;
+            // Weapons and tools by hand (they come first in the game's order); the rest by item type.
+            var slot = row.EquipSlotCategory.ValueNullable;
+            var (id, category, order) = slot is { MainHand: > 0 } ? (MainHand, "Main hand", 0)
+                : slot is { OffHand: > 0 } ? (OffHand, "Off-hand", 1)
+                : (typeOrder == int.MaxValue ? 0 : row.ItemUICategory.RowId, typeName, typeOrder);
+            // The jobs' short names, as the item's tooltip lists them ("GLA PLD"); row 1 is "All Classes".
+            var jobs = id is MainHand or OffHand && row.ClassJobCategory.RowId > 1
+                ? row.ClassJobCategory.ValueNullable?.Name.ExtractText().Split(' ', StringSplitOptions.RemoveEmptyEntries) ?? []
+                : [];
             info = new ItemInfo(
                 row.Name.ExtractText(), row.Icon, row.LevelItem.RowId, row.Desynth > 0, row.AetherialReduce > 0,
                 row.IsIndisposable, row.IsUntradable, row.IsUnique, row.IsCollectable,
-                category.Length > 0 ? row.ItemUICategory.RowId : 0,
-                category.Length > 0 ? category : OtherCategory,
-                category.Length > 0 && type is { } t ? (t.OrderMajor << 8) | t.OrderMinor : int.MaxValue,
-                row.Rarity);
+                id, category, order, row.Rarity, typeName, typeOrder, jobs);
         }
         else
         {
-            info = new ItemInfo($"Item #{itemId}", 0, 0, false, false, false, false, false, false, 0, OtherCategory, int.MaxValue, 1);
+            info = new ItemInfo($"Item #{itemId}", 0, 0, false, false, false, false, false, false, 0, OtherCategory, int.MaxValue, 1,
+                OtherCategory, int.MaxValue, []);
         }
         infos[itemId] = info;
         return info;
