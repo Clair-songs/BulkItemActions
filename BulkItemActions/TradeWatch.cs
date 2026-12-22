@@ -16,6 +16,9 @@ public sealed class TradeWatch(Selection selection)
 
     /// <summary>The items a run put in the trade, and how many each slot held then.</summary>
     private readonly Dictionary<ItemKey, int> offered = [];
+    /// <summary>The gil a run put in the trade, and what you carried before it did.</summary>
+    private int offeredGil;
+    private long gilBefore;
     private DateTime? closedAt;
     private uint partnerId;
 
@@ -31,10 +34,20 @@ public sealed class TradeWatch(Selection selection)
     /// <summary>How many of a run's items went in the last trade that closed.</summary>
     public int LastWent { get; private set; }
 
-    /// <summary>A trade just closed and it isn't known yet whether its items went.</summary>
-    public bool Settling => Open == null && offered.Count > 0;
+    /// <summary>How much of a run's gil went in the last trade that closed.</summary>
+    public int LastGil { get; private set; }
+
+    /// <summary>A trade just closed and it isn't known yet whether its items and gil went.</summary>
+    public bool Settling => Open == null && (offered.Count > 0 || offeredGil > 0);
 
     public void Offered(ItemKey key, int quantity) => offered[key] = quantity;
+
+    /// <summary>To be called before the gil is put in the trade.</summary>
+    public void OfferedGil(int amount)
+    {
+        offeredGil = amount;
+        gilBefore = Bags.Gil();
+    }
 
     /// <summary>Is this item in the open trade?</summary>
     public bool Contains(ItemKey key) => Items.Any(i => i.Key == key);
@@ -47,6 +60,8 @@ public sealed class TradeWatch(Selection selection)
             Open = null;
             Items = [];
             offered.Clear();
+            offeredGil = 0;
+            selection.Gil = 0;
             closedAt = null;
             Traded = 0;
             return;
@@ -67,10 +82,10 @@ public sealed class TradeWatch(Selection selection)
         }
 
         if (Items.Count > 0) Items = [];
-        if (offered.Count == 0) return;
+        if (!Settling) return;
         closedAt ??= DateTime.Now;
         var since = DateTime.Now - closedAt.Value;
-        if (since < FirstLook || (since < LastLook && !offered.All(Went))) return;
+        if (since < FirstLook || (since < LastLook && !AllWent())) return;
         Settle();
     }
 
@@ -80,9 +95,16 @@ public sealed class TradeWatch(Selection selection)
         foreach (var key in went) selection.Remove(key);
         LastWent = went.Count;
         Traded += went.Count;
+        // A trade goes through whole or not at all, so the gil went if any item did. Without items, your gil
+        // tells (it changes by what you gave and what you got).
+        LastGil = went.Count > 0 || Bags.Gil() != gilBefore ? offeredGil : 0;
+        selection.Gil = Math.Max(0, selection.Gil - LastGil);
+        offeredGil = 0;
         offered.Clear();
         closedAt = null;
     }
+
+    private bool AllWent() => offered.Count > 0 ? offered.All(Went) : Bags.Gil() != gilBefore;
 
     /// <summary>Has the slot lost the item, or some of its stack, since it was put in the trade?</summary>
     private static bool Went(KeyValuePair<ItemKey, int> item) =>

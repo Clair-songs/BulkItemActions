@@ -10,6 +10,10 @@ public sealed class Selection
     private ulong retainerId;
 
     public int Count => keys.Count;
+
+    /// <summary>The gil still to give in trades (typed in the trade box; goes down as trades go through).</summary>
+    public long Gil { get; set; }
+
     public bool Contains(ItemKey key) => keys.Contains(key);
     public void Add(ItemKey key) => keys.Add(key);
     public void Remove(ItemKey key) => keys.Remove(key);

@@ -86,6 +86,9 @@ public sealed class MainWindow : Window
     private bool categoriesOpened;
     /// <summary>The item types the list is narrowed to from Categories (empty: every type). Not saved.</summary>
     private readonly HashSet<uint> shownTypes = [];
+    /// <summary>The trade box's gil field, as typed.</summary>
+    private string gilText = "0";
+    private bool editingGil;
     private string? startError;
     private bool openDiscardPopup;
     /// <summary>The trade the Trade popup is about to ask about (until it opens), and the one it's asking about.</summary>
@@ -541,7 +544,8 @@ public sealed class MainWindow : Window
         {
             var done = runner.Done + runner.Skipped;
             var room = ImGui.GetContentRegionAvail().X - 140 - ButtonWidth("Stop") - ImGui.GetStyle().ItemSpacing.X * 2;
-            ImGui.ProgressBar(runner.Total == 0 ? 0 : (float)done / runner.Total, new Vector2(140, 0), $"{done} / {runner.Total}");
+            // A trade of gil alone has no items to count.
+            ImGui.ProgressBar(runner.Total == 0 ? 0 : (float)done / runner.Total, new Vector2(140, 0), runner.Total == 0 ? "" : $"{done} / {runner.Total}");
             ImGui.SameLine();
             ImGui.AlignTextToFramePadding();
             ClippedText(runner.Status, Palette.Working, room);
@@ -576,11 +580,12 @@ public sealed class MainWindow : Window
             BulkActionKind.RemoveFromSaddlebag => " from the saddlebag",
             _ => "",
         };
-        var label = $"{what} {count} item{(count == 1 ? "" : "s")}{where}###run";
+        var gil = kind == BulkActionKind.Trade ? selection.Gil : 0;
+        var label = $"{what} {Runner.ItemsAndGil(count, gil)}{where}###run";
         var runWidth = ButtonWidth(label);
         // Checked before the run, every frame: a move that can't finish (no room, a window shut, an item in
         // the wrong place) can't be started at all.
-        var blocked = count > 0 ? runner.CannotStart(kind) : null;
+        var blocked = count > 0 || gil > 0 ? runner.CannotStart(kind) : null;
 
         ImGui.AlignTextToFramePadding();
         if (startError != null)
@@ -629,7 +634,7 @@ public sealed class MainWindow : Window
         {
             if (ImGui.Button(label))
             {
-                if (count == 0) ShowError("Select some items first: tick them in the list, or right-click an item and choose “Add to Bulk Selection”.");
+                if (count == 0 && gil == 0) ShowError("Select some items first: tick them in the list, or right-click an item and choose “Add to Bulk Selection”.");
                 else if (kind == BulkActionKind.Discard) openDiscardPopup = true;
                 else if (kind == BulkActionKind.Trade) askTradeWith = trade.Open;
                 else ShowError(runner.Start(kind));
@@ -638,32 +643,40 @@ public sealed class MainWindow : Window
         if (blocked != null && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip(blocked);
     }
 
+    /// <summary>How many trades the selected items and the gil take: each trade holds five items and 1,000,000 gil.</summary>
+    private int TradesNeeded() => (int)Math.Max(
+        (selection.Count + Bags.TradeSlots - 1) / Bags.TradeSlots,
+        (selection.Gil + Bags.TradeGilLimit - 1) / Bags.TradeGilLimit);
+
     /// <summary>"5 traded · 2 trades needed" (either part left out when it's nothing).</summary>
     private string TradeCounts()
     {
-        var trades = (selection.Count + Bags.TradeSlots - 1) / Bags.TradeSlots;
+        var trades = TradesNeeded();
         var parts = new List<string>();
         if (trade.Traded > 0) parts.Add($"{trade.Traded} traded");
         if (trades > 0) parts.Add($"{trades} trade{(trades == 1 ? "" : "s")} needed");
         return string.Join(" · ", parts);
     }
 
-    /// <summary>The trade box's height: a line of text and the row of slots, inside the window's padding.</summary>
+    /// <summary>The trade box's height: a line of text, the gil field and the row of slots, inside the window's padding.</summary>
     private static float TradeBoxHeight =>
-        ImGui.GetTextLineHeight() * 2 + ImGui.GetStyle().ItemSpacing.Y + ImGui.GetStyle().CellPadding.Y * 2 + ImGui.GetStyle().WindowPadding.Y * 2 + 2;
+        ImGui.GetTextLineHeight() * 2 + ImGui.GetFrameHeight() + ImGui.GetStyle().ItemSpacing.Y * 2 + ImGui.GetStyle().CellPadding.Y * 2 + ImGui.GetStyle().WindowPadding.Y * 2 + 2;
 
-    /// <summary>For the Trade action, above the footer: what to do next, and the five slots of your side of the trade.</summary>
+    /// <summary>For the Trade action, above the footer: what to do next, the gil to give, and the five slots of your side of the trade.</summary>
     private void DrawTradeBox()
     {
         using var box = ImRaii.Child("##trade", new Vector2(-1, TradeBoxHeight), true, ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse);
         if (!box) return;
 
-        var blocked = selection.Count > 0 && !runner.Running ? runner.CannotStart(BulkActionKind.Trade) : null;
+        var any = selection.Count > 0 || selection.Gil > 0;
+        var blocked = any && !runner.Running ? runner.CannotStart(BulkActionKind.Trade) : null;
         var text = runner.Running ? runner.Status
             : blocked ?? (trade.Open is not { } open ? "Open a trade with a player first."
-                : selection.Count > 0 ? $"Ready to trade with {open.Partner}."
-                : "Tick the items to trade.");
+                : any ? $"Ready to trade with {open.Partner}."
+                : "Tick the items to trade, or enter an amount of gil.");
         ClippedText(text, runner.Running ? Palette.Working : Palette.Muted, ImGui.GetContentRegionAvail().X);
+
+        DrawGilField();
 
         using var table = ImRaii.Table("##tradeSlots", Bags.TradeSlots, ImGuiTableFlags.SizingStretchSame | ImGuiTableFlags.BordersInnerV);
         if (!table) return;
@@ -674,6 +687,36 @@ public sealed class MainWindow : Window
             var name = filled ? Bags.Name(trade.Items[n].Key) + (trade.Items[n].Quantity > 1 ? $" ×{trade.Items[n].Quantity}" : "") : "Empty";
             ClippedText(name, filled ? Palette.Text : Palette.Muted, ImGui.GetContentRegionAvail().X);
         }
+    }
+
+    /// <summary>The gil to give: an amount, All and None, and how much you carry. Starts at 0 and isn't saved.</summary>
+    private void DrawGilField()
+    {
+        // While it isn't being typed in, the field shows what's left to give (it goes down as trades go through).
+        if (!editingGil) gilText = selection.Gil.ToString("N0", CultureInfo.InvariantCulture);
+        var carried = Bags.Gil();
+        using (ImRaii.Disabled(runner.Running))
+        using (Outlined())
+        {
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextUnformatted("Gil");
+            ImGui.SameLine();
+            ImGui.SetNextItemWidth(130);
+            if (ImGui.InputText("##gil", ref gilText, 16))
+            {
+                // Digits only: thousands separators (or anything else typed) are left out.
+                selection.Gil = long.TryParse(string.Concat(gilText.Where(char.IsAsciiDigit)), out var typed) ? typed : 0;
+                startError = null;
+            }
+            editingGil = ImGui.IsItemActive();
+            ImGui.SameLine();
+            if (ImGui.Button("All##gilAll")) selection.Gil = carried;
+            ImGui.SameLine();
+            if (ImGui.Button("None##gilNone")) selection.Gil = 0;
+        }
+        ImGui.SameLine();
+        ImGui.TextColored(selection.Gil > carried ? Palette.Danger : Palette.Muted,
+            FormattableString.Invariant($"of {carried:N0}") + (trade.Open is { Gil: > 0 } open ? $" · {Runner.Amount(open.Gil)} in this trade" : ""));
     }
 
     /// <summary>
@@ -879,11 +922,23 @@ public sealed class MainWindow : Window
 
         var picked = selection.Ordered();
         var held = items.ToDictionary(i => i.Key);
-        var trades = (picked.Count + Bags.TradeSlots - 1) / Bags.TradeSlots;
-        ImGui.TextUnformatted($"Give {picked.Count} item{(picked.Count == 1 ? "" : "s")} (whole stacks) to {tradeAsked.Partner}" +
+        var trades = TradesNeeded();
+        ImGui.TextUnformatted($"Give {Runner.ItemsAndGil(picked.Count, selection.Gil)} to {tradeAsked.Partner}" +
                               (trades > 1 ? $", in {trades} trades?" : "?"));
-        using (ImRaii.Child("##tradeList", new Vector2(420, Math.Min(220, 22 * picked.Count + 8)), true))
+        if (picked.Count > 0) ImGui.TextColored(Palette.Muted, "Stacks are given whole.");
+        if (selection.Gil > 0 && trades > 1)
         {
+            // What goes in each trade (a long list scrolls).
+            using var plan = ImRaii.Child("##tradePlan", new Vector2(420, Math.Min(110, 22 * trades + 8)), true);
+            for (var n = 0; n < trades; n++)
+            {
+                var share = Math.Clamp(selection.Gil - (long)n * Bags.TradeGilLimit, 0, Bags.TradeGilLimit);
+                ImGui.TextUnformatted($"Trade {n + 1}: {Runner.ItemsAndGil(Math.Clamp(picked.Count - n * Bags.TradeSlots, 0, Bags.TradeSlots), share)}");
+            }
+        }
+        if (picked.Count > 0)
+        {
+            using var list = ImRaii.Child("##tradeList", new Vector2(420, Math.Min(220, 22 * picked.Count + 8)), true);
             foreach (var k in picked)
             {
                 held.TryGetValue(k, out var i);
@@ -897,7 +952,7 @@ public sealed class MainWindow : Window
         ImGui.TextColored(Palette.Muted, "This can't be undone. The run stops if a trade is canceled or a request isn't accepted.");
         using (ImRaii.PushColor(ImGuiCol.Button, Palette.Tint(Palette.Accent)).Push(ImGuiCol.Text, Palette.Accent))
         {
-            if (ImGui.Button("Trade them", new Vector2(140, 0)))
+            if (ImGui.Button("Trade", new Vector2(140, 0)))
             {
                 ShowError(trade.Open?.PartnerId == tradeAsked.PartnerId
                     ? runner.Start(BulkActionKind.Trade)

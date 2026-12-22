@@ -480,6 +480,23 @@ public static unsafe class Bags
     /// <summary>The most items one trade holds on each side (gil has a slot of its own).</summary>
     public const int TradeSlots = 5;
 
+    /// <summary>The most gil one trade holds on each side.</summary>
+    public const int TradeGilLimit = 1_000_000;
+
+    /// <summary>The gil you carry.</summary>
+    public static long Gil()
+    {
+        var mgr = InventoryManager.Instance();
+        return mgr == null ? 0 : mgr->GetGil();
+    }
+
+    /// <summary>Sets the gil on your side of the open trade.</summary>
+    public static void SetTradeGil(int amount)
+    {
+        var mgr = InventoryManager.Instance();
+        if (mgr != null) mgr->SetTradeGilAmount((uint)amount);
+    }
+
     /// <summary>The trade open with another player, or null.</summary>
     public static OpenTrade? ActiveTrade()
     {

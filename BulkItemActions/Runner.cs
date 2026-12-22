@@ -28,6 +28,8 @@ public sealed class Runner
         FollowUp,
 
         // Trades only, once the items of this trade are in it.
+        /// <summary>Put this trade's share of the gil in it, if there's any.</summary>
+        PutGil,
         /// <summary>Lock in your side.</summary>
         LockIn,
         /// <summary>Wait for the other player to lock in, then answer "Complete trade?".</summary>
@@ -101,6 +103,10 @@ public sealed class Runner
     private uint partnerId;
     /// <summary>What this run has put (or found) in the open trade, and how many of each: only exactly this is ever confirmed.</summary>
     private readonly Dictionary<ItemKey, int> batch = [];
+    /// <summary>The gil this run still has to give, what it has given, and what it put in the open trade.</summary>
+    private long gilLeft;
+    private long gilGiven;
+    private int batchGil;
     /// <summary>For the next trade's request: how often it was sent, when, and when it was last seen waiting for an answer.</summary>
     private int requests;
     private DateTime requestedAt;
@@ -141,7 +147,7 @@ public sealed class Runner
         if (!Services.ClientState.IsLoggedIn) return "Log in first.";
         if (BulkActions.Label(config, kind).Length == 0) return "Type the menu entry's name first.";
         var picks = selection.Ordered();
-        if (picks.Count == 0) return "Select some items first.";
+        if (picks.Count == 0 && !(kind == BulkActionKind.Trade && selection.Gil > 0)) return "Select some items first.";
         if (kind != BulkActionKind.Trade && TradeOpen) return "Finish or cancel your trade first.";
         if (kind == BulkActionKind.MenuEntry) return null;
         if (kind == BulkActionKind.Trade && TradeProblem(picks) is { } problem) return problem;
@@ -183,7 +189,18 @@ public sealed class Runner
             return $"{untradable} of the selected items can't be traded. Deselect {(untradable == 1 ? "it" : "them")} first.";
         if (trade.Items.Any(i => !selection.Contains(i.Key)))
             return "Something you haven't ticked is in the trade. Tick it or take it out first.";
-        return open.Gil > 0 ? "There's gil in the trade. Take it out first, or finish this trade yourself." : null;
+        if (selection.Gil > Bags.Gil()) return $"You only have {Amount(Bags.Gil())}.";
+        return open.Gil > selection.Gil ? "There's more gil in the trade than you entered. Enter it here too, or take it out first." : null;
+    }
+
+    /// <summary>"2,500,000 gil".</summary>
+    public static string Amount(long gil) => FormattableString.Invariant($"{gil:N0} gil");
+
+    /// <summary>"7 items and 2,500,000 gil" (a part that's nothing is left out).</summary>
+    public static string ItemsAndGil(int items, long gil)
+    {
+        var count = $"{items} item{(items == 1 ? "" : "s")}";
+        return gil <= 0 ? count : items == 0 ? Amount(gil) : $"{count} and {Amount(gil)}";
     }
 
     /// <summary>For a move: a unique item that's already where it would go, or too few free slots there.</summary>
@@ -234,6 +251,10 @@ public sealed class Runner
             }
             else queue.AddLast((k, k));
         }
+        gilLeft = kind == BulkActionKind.Trade ? selection.Gil : 0;
+        gilGiven = 0;
+        batchGil = 0;
+        if (kind == BulkActionKind.Trade) trade.OfferedGil(0); // forget an earlier run's
         Total = picks.Count;
         Done = 0;
         Skipped = 0;
@@ -247,7 +268,7 @@ public sealed class Runner
             : [];
         Running = true;
         Go(Step.Next);
-        Status = $"Starting {BulkActions.Title(kind)} on {Total} item{(Total == 1 ? "" : "s")}.";
+        Status = $"Starting {BulkActions.Title(kind)} on {ItemsAndGil(Total, gilLeft)}.";
         Services.Log.Information($"Bulk run: {BulkActions.Title(kind)} (menu entry \"{string.Join("\" or \"", labels)}\") on {Total} item(s)");
         return null;
     }
@@ -270,7 +291,8 @@ public sealed class Runner
     private string Summary()
     {
         var notReached = Total - Done - Skipped;
-        return $"{Done} done" + (Skipped > 0 ? $", {Skipped} skipped" : "") + (notReached > 0 ? $", {notReached} not reached" : "") + ".";
+        return $"{Done} done" + (Skipped > 0 ? $", {Skipped} skipped" : "") + (notReached > 0 ? $", {notReached} not reached" : "")
+            + (gilGiven + gilLeft > 0 ? FormattableString.Invariant($"; {gilGiven:N0} of {gilGiven + gilLeft:N0} gil traded") : "") + ".";
     }
 
     private void Go(Step next)
@@ -451,6 +473,10 @@ public sealed class Runner
                 FollowUp();
                 break;
 
+            case Step.PutGil:
+                PutGil();
+                break;
+
             case Step.LockIn:
                 LockIn();
                 break;
@@ -467,6 +493,38 @@ public sealed class Runner
                 RequestNext();
                 break;
         }
+    }
+
+    /// <summary>Puts as much of the gil that's left as one trade holds in it, and waits until the trade shows it.</summary>
+    private void PutGil()
+    {
+        if (gilLeft == 0)
+        {
+            Go(Step.LockIn);
+            return;
+        }
+        // TradeGone stops the run if the trade closes in this step.
+        if (trade.Open is not { } open) return;
+        if (InStep > TradeTimeout)
+        {
+            Stop("Couldn't put the gil into the trade.");
+            return;
+        }
+        if (open.Syncing || !GameUi.IsOpen(Windows.Trade) || AnyDialogOpen()) return;
+        if (batchGil == 0)
+        {
+            var amount = (int)Math.Min(gilLeft, Bags.TradeGilLimit);
+            if (Bags.Gil() < amount)
+            {
+                Stop("You don't have enough gil left.");
+                return;
+            }
+            batchGil = amount;
+            Status = $"Putting {Amount(amount)} in the trade.";
+            trade.OfferedGil(amount);
+            Bags.SetTradeGil(amount);
+        }
+        else if (open.Gil == batchGil) Go(Step.LockIn);
     }
 
     /// <summary>Locks in your side of the trade, once it holds exactly what the run put there.</summary>
@@ -531,7 +589,7 @@ public sealed class Runner
             Stop("You're trading with another player now.");
             return false;
         }
-        var same = open.Gil == 0 && trade.Items.Count == batch.Count
+        var same = open.Gil == batchGil && trade.Items.Count == batch.Count
             && trade.Items.All(i => batch.TryGetValue(i.Key, out var quantity) && quantity == i.Quantity);
         if (!same) Stop("Your side of the trade was changed. Finish or cancel this trade yourself.");
         return same;
@@ -543,10 +601,13 @@ public sealed class Runner
         Status = "Checking what was traded.";
         if (trade.Settling) return;
         Done += trade.LastWent;
-        var all = trade.LastWent >= batch.Count;
+        var all = trade.LastWent >= batch.Count && trade.LastGil == batchGil;
+        gilLeft -= trade.LastGil;
+        gilGiven += trade.LastGil;
         batch.Clear();
+        batchGil = 0;
         if (!all) Stop("The trade was canceled or didn't go through.");
-        else Go(queue.Count > 0 ? Step.Request : Step.Next);
+        else Go(queue.Count > 0 || gilLeft > 0 ? Step.Request : Step.Next);
     }
 
     /// <summary>
@@ -561,7 +622,7 @@ public sealed class Runner
             else Go(Step.Next);
             return;
         }
-        Status = $"Waiting for {partner} to accept the next trade ({queue.Count} item{(queue.Count == 1 ? "" : "s")} left).";
+        Status = $"Waiting for {partner} to accept the next trade ({ItemsAndGil(queue.Count, gilLeft)} left).";
         // A pause after the last trade; also resets the request's state for this trade.
         if (InStep < TimeSpan.FromSeconds(1))
         {
@@ -601,17 +662,17 @@ public sealed class Runner
 
     private void NextItem()
     {
-        // This trade is full, or holds the last items: complete it.
-        if (batch.Count > 0 && (queue.Count == 0 || trade.Items.Count >= Bags.TradeSlots))
+        // This trade is full, or holds the last items (or only gil is left to give): complete it.
+        if ((batch.Count > 0 || gilLeft > 0) && (queue.Count == 0 || trade.Items.Count >= Bags.TradeSlots))
         {
-            Go(Step.LockIn);
+            Go(Step.PutGil);
             return;
         }
         if (queue.Count == 0)
         {
             Running = false;
-            Status = action == BulkActionKind.Trade && Done > 0
-                ? $"Traded {Done} item{(Done == 1 ? "" : "s")} with {partner}{(Skipped > 0 ? $" ({Skipped} skipped)" : "")}."
+            Status = action == BulkActionKind.Trade && Done + gilGiven > 0
+                ? $"Traded {ItemsAndGil(Done, gilGiven)} with {partner}{(Skipped > 0 ? $" ({Skipped} skipped)" : "")}."
                 : $"Finished. {Summary()}";
             Services.Chat.Print($"[Bulk Item Actions] {BulkActions.Title(action)}: {Status}");
             return;
