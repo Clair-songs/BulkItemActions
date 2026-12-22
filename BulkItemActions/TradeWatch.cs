@@ -5,23 +5,22 @@ using System.Linq;
 namespace BulkItemActions;
 
 /// <summary>
-/// Follows a trade with another player: which of the selected items were put in it, and, once it closes,
-/// whether they went. Traded items are deselected; if the trade was canceled they stay selected for the
-/// next one. It only looks: you confirm (or cancel) every trade yourself in the game.
+/// Follows a trade with another player: what's on your side of it, and, once it closes, whether the items
+/// went. Traded items are deselected; if the trade was canceled they stay selected.
 /// </summary>
 public sealed class TradeWatch(Selection selection)
 {
     /// <summary>How long after a trade closes to look at what went (the game may update your bags a moment later).</summary>
-    private static readonly TimeSpan FirstLook = TimeSpan.FromSeconds(1);
-    private static readonly TimeSpan LastLook = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan FirstLook = TimeSpan.FromMilliseconds(500);
+    private static readonly TimeSpan LastLook = TimeSpan.FromSeconds(5);
 
-    /// <summary>The items put in the trade, and how many each slot held then.</summary>
+    /// <summary>The items a run put in the trade, and how many each slot held then.</summary>
     private readonly Dictionary<ItemKey, int> offered = [];
     private DateTime? closedAt;
-    private string partner = string.Empty;
+    private uint partnerId;
 
     /// <summary>The open trade, or null.</summary>
-    public (string Partner, bool Locked)? Open { get; private set; }
+    public OpenTrade? Open { get; private set; }
 
     /// <summary>What's on your side of the open trade now (gil left out).</summary>
     public List<TradeItem> Items { get; private set; } = [];
@@ -29,14 +28,16 @@ public sealed class TradeWatch(Selection selection)
     /// <summary>How many selected items went to this player so far.</summary>
     public int Traded { get; private set; }
 
+    /// <summary>How many of a run's items went in the last trade that closed.</summary>
+    public int LastWent { get; private set; }
+
     /// <summary>A trade just closed and it isn't known yet whether its items went.</summary>
     public bool Settling => Open == null && offered.Count > 0;
 
     public void Offered(ItemKey key, int quantity) => offered[key] = quantity;
 
-    /// <summary>Is this item in the open trade? (Not if you took it out again by hand.)</summary>
-    public bool Contains(ItemKey key) =>
-        Open != null && offered.ContainsKey(key) && Items.Any(i => i.ItemId == key.ItemId && i.Hq == key.Hq);
+    /// <summary>Is this item in the open trade?</summary>
+    public bool Contains(ItemKey key) => Items.Any(i => i.Key == key);
 
     /// <summary>Called every frame, before the run's own step.</summary>
     public void Update()
@@ -56,9 +57,9 @@ public sealed class TradeWatch(Selection selection)
         {
             // Another trade opened before the last one was looked at: settle that one first.
             if (closedAt != null) Settle();
-            if (trade.Partner != partner)
+            if (trade.PartnerId != partnerId)
             {
-                partner = trade.Partner;
+                partnerId = trade.PartnerId;
                 Traded = 0;
             }
             Items = Bags.TradeItems();
@@ -69,17 +70,16 @@ public sealed class TradeWatch(Selection selection)
         if (offered.Count == 0) return;
         closedAt ??= DateTime.Now;
         var since = DateTime.Now - closedAt.Value;
-        if (since < FirstLook || (since < LastLook && !offered.Any(Went))) return;
+        if (since < FirstLook || (since < LastLook && !offered.All(Went))) return;
         Settle();
     }
 
     private void Settle()
     {
-        foreach (var item in offered.Where(Went))
-        {
-            Traded++;
-            selection.Remove(item.Key);
-        }
+        var went = offered.Where(Went).Select(o => o.Key).ToList();
+        foreach (var key in went) selection.Remove(key);
+        LastWent = went.Count;
+        Traded += went.Count;
         offered.Clear();
         closedAt = null;
     }

@@ -62,6 +62,7 @@ internal static class Palette
 public sealed class MainWindow : Window
 {
     private const string DiscardPopup = "Discard these items?##bulkDiscard";
+    private const string TradePopup = "Trade these items?##bulkTrade";
     private const string OptionsPopup = "##bulkOptions";
     private const string SortPopup = "##bulkSort";
     private const string FiltersPopup = "##bulkFilters";
@@ -87,6 +88,9 @@ public sealed class MainWindow : Window
     private readonly HashSet<uint> shownTypes = [];
     private string? startError;
     private bool openDiscardPopup;
+    /// <summary>The trade the Trade popup is about to ask about (until it opens), and the one it's asking about.</summary>
+    private OpenTrade? askTradeWith;
+    private OpenTrade tradeAsked;
     /// <summary>The selection's size when the error was shown: picking items clears an old error.</summary>
     private int errorSelectionCount;
     private int pushedColors;
@@ -204,6 +208,7 @@ public sealed class MainWindow : Window
         if (trading) DrawTradeBox();
         using (Outlined()) DrawFooter();
         DrawDiscardPopup();
+        DrawTradePopup();
     }
 
     /// <summary>Outline buttons and fields.</summary>
@@ -569,7 +574,7 @@ public sealed class MainWindow : Window
             BulkActionKind.RemoveFromSaddlebag => " from the saddlebag",
             _ => "",
         };
-        var label = (kind == BulkActionKind.Trade ? TradeButton() : $"{what} {count} item{(count == 1 ? "" : "s")}{where}") + "###run";
+        var label = $"{what} {count} item{(count == 1 ? "" : "s")}{where}###run";
         var runWidth = ButtonWidth(label);
         // Checked before the run, every frame: a move that can't finish (no room, a window shut, an item in
         // the wrong place) can't be started at all.
@@ -624,20 +629,11 @@ public sealed class MainWindow : Window
             {
                 if (count == 0) ShowError("Select some items first: tick them in the list, or right-click an item and choose “Add to Bulk Selection”.");
                 else if (kind == BulkActionKind.Discard) openDiscardPopup = true;
+                else if (kind == BulkActionKind.Trade) askTradeWith = trade.Open;
                 else ShowError(runner.Start(kind));
             }
         }
         if (blocked != null && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip(blocked);
-    }
-
-    /// <summary>The Run button's text for a trade: how many items go in now, or that it's your turn to confirm.</summary>
-    private string TradeButton()
-    {
-        var waiting = selection.Ordered().Count(k => !trade.Contains(k));
-        if (trade.Open is { } open && (open.Locked || trade.Items.Count >= Bags.TradeSlots || (waiting == 0 && trade.Items.Count > 0)))
-            return "Waiting for you to confirm";
-        var next = Math.Min(waiting, Bags.TradeSlots - trade.Items.Count);
-        return waiting > next ? $"Put the next {next} in the trade" : $"Put {next} item{(next == 1 ? "" : "s")} in the trade";
     }
 
     /// <summary>"5 traded · 2 trades needed" (either part left out when it's nothing).</summary>
@@ -661,11 +657,11 @@ public sealed class MainWindow : Window
         if (!box) return;
 
         var blocked = selection.Count > 0 && !runner.Running ? runner.CannotStart(BulkActionKind.Trade) : null;
-        var text = runner.Running ? "Putting your items in the trade."
-            : blocked ?? (trade.Open == null ? "Open a trade with a player first."
-                : trade.Items.Count > 0 ? "Check the trade window, then confirm it in the game."
-                : "This trade is empty.");
-        ClippedText(text, trade.Items.Count > 0 ? Palette.Working : Palette.Muted, ImGui.GetContentRegionAvail().X);
+        var text = runner.Running ? runner.Status
+            : blocked ?? (trade.Open is not { } open ? "Open a trade with a player first."
+                : selection.Count > 0 ? $"Ready to trade with {open.Partner}."
+                : "Tick the items to trade.");
+        ClippedText(text, runner.Running ? Palette.Working : Palette.Muted, ImGui.GetContentRegionAvail().X);
 
         using var table = ImRaii.Table("##tradeSlots", Bags.TradeSlots, ImGuiTableFlags.SizingStretchSame | ImGuiTableFlags.BordersInnerV);
         if (!table) return;
@@ -673,7 +669,7 @@ public sealed class MainWindow : Window
         {
             ImGui.TableNextColumn();
             var filled = n < trade.Items.Count;
-            var name = filled ? Bags.Info(trade.Items[n].ItemId).Name + (trade.Items[n].Hq ? " \ue03c" : "") : "Empty";
+            var name = filled ? Bags.Name(trade.Items[n].Key) + (trade.Items[n].Quantity > 1 ? $" ×{trade.Items[n].Quantity}" : "") : "Empty";
             ClippedText(name, filled ? Palette.Text : Palette.Muted, ImGui.GetContentRegionAvail().X);
         }
     }
@@ -860,6 +856,50 @@ public sealed class MainWindow : Window
             if (ImGui.Button("Discard them", new Vector2(140, 0)))
             {
                 ShowError(runner.Start(BulkActionKind.Discard));
+                ImGui.CloseCurrentPopup();
+            }
+        }
+        ImGui.SameLine();
+        if (ImGui.Button("Cancel", new Vector2(100, 0))) ImGui.CloseCurrentPopup();
+    }
+
+    /// <summary>Asks once before a trade run: it completes every trade by itself, and none can be taken back.</summary>
+    private void DrawTradePopup()
+    {
+        if (askTradeWith is { } asked)
+        {
+            tradeAsked = asked;
+            askTradeWith = null;
+            ImGui.OpenPopup(TradePopup);
+        }
+        using var popup = ImRaii.PopupModal(TradePopup, ImGuiWindowFlags.AlwaysAutoResize);
+        if (!popup) return;
+
+        var picked = selection.Ordered();
+        var held = items.ToDictionary(i => i.Key);
+        var trades = (picked.Count + Bags.TradeSlots - 1) / Bags.TradeSlots;
+        ImGui.TextUnformatted($"Give {picked.Count} item{(picked.Count == 1 ? "" : "s")} (whole stacks) to {tradeAsked.Partner}" +
+                              (trades > 1 ? $", in {trades} trades?" : "?"));
+        using (ImRaii.Child("##tradeList", new Vector2(420, Math.Min(220, 22 * picked.Count + 8)), true))
+        {
+            foreach (var k in picked)
+            {
+                held.TryGetValue(k, out var i);
+                ImGui.TextUnformatted(Bags.Name(k) + (i is { Quantity: > 1 } ? $" ×{i.Quantity}" : ""));
+                if (i is not { Materia.Length: > 0 }) continue;
+                ImGui.SameLine();
+                ImGui.TextColored(Palette.Warning, "its materia will be lost");
+            }
+        }
+        ImGui.TextColored(Palette.Warning, "Each trade is completed for you, whatever the other player offers, even nothing.");
+        ImGui.TextColored(Palette.Muted, "This can't be undone. The run stops if a trade is canceled or not accepted.");
+        using (ImRaii.PushColor(ImGuiCol.Button, Palette.Tint(Palette.Accent)).Push(ImGuiCol.Text, Palette.Accent))
+        {
+            if (ImGui.Button("Trade them", new Vector2(140, 0)))
+            {
+                ShowError(trade.Open?.PartnerId == tradeAsked.PartnerId
+                    ? runner.Start(BulkActionKind.Trade)
+                    : $"The trade with {tradeAsked.Partner} closed.");
                 ImGui.CloseCurrentPopup();
             }
         }
@@ -1115,7 +1155,7 @@ public sealed class MainWindow : Window
         var picked = selection.Contains(i.Key);
         var inTrade = trade.Contains(i.Key);
         // A click anywhere on the row ticks it too. The box comes first, so a click on it is the box's alone.
-        using (ImRaii.Disabled(runner.Running || inTrade || (!Pickable(i, protect) && !picked)))
+        using (ImRaii.Disabled(runner.Running || (inTrade && picked) || (!Pickable(i, protect) && !picked)))
         {
             if (ImGui.Checkbox($"##pick{(int)i.Container}_{i.Slot}", ref picked)) selection.Toggle(i.Key);
 

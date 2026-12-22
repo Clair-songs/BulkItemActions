@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.InteropServices;
 using FFXIVClientStructs.FFXIV.Client.System.String;
 using FFXIVClientStructs.FFXIV.Client.UI;
@@ -31,7 +32,11 @@ public static unsafe class GameUi
     public static void Fire(string name, bool close, params object?[] values)
     {
         var addon = Ready(name);
-        if (addon == null) return;
+        if (addon != null) Fire(addon, close, values);
+    }
+
+    private static void Fire(AtkUnitBase* addon, bool close, params object?[] values)
+    {
         var size = sizeof(AtkValue) * Math.Max(1, values.Length);
         var ptr = (AtkValue*)Marshal.AllocHGlobal(size);
         try
@@ -119,20 +124,73 @@ public static unsafe class GameUi
         return true;
     }
 
-    /// <summary>
-    /// Offers an item in the open trade the way a right-click on it does, when the trade window has taken
-    /// over right-clicks (the game then skips the item menu). False if it hasn't: its menu has "Trade".
-    /// </summary>
+    /// <summary>Offers an item in the open trade, the way a right-click on it does. False if the trade window isn't up.</summary>
     public static bool OfferInTrade(FFXIVClientStructs.FFXIV.Client.Game.InventoryType container, int slot)
     {
-        var menu = AgentInventoryContext.Instance();
-        var trade = AgentTrade.Instance();
-        if (menu == null || trade == null) return false;
-        var info = menu->ContextCallbackInfos;
-        if (info == null || !info->IsCustomItemContextMenu || info->Handler != &trade->InventoryContextEvent) return false;
-        info->Handler->HandleCallback((uint)slot, container, default, info->CallbackParam);
+        var agent = AgentTrade.Instance();
+        if (agent == null || !agent->IsAgentActive() || !IsOpen(Windows.Trade)) return false;
+        agent->HandleCallback((uint)slot, container, default, 0);
         return true;
     }
+
+    /// <summary>
+    /// Presses the trade window's "Trade" button (locks in your side). The button is found by its text in the
+    /// game's language. False if it isn't there or can't be pressed now.
+    /// </summary>
+    public static bool PressTrade()
+    {
+        var addon = Ready(Windows.Trade);
+        if (addon == null || addon->UldManager.NodeList == null) return false;
+        var text = AddonText(Windows.TradeButtonText);
+        for (var i = 0; i < addon->UldManager.NodeListCount; i++)
+        {
+            var node = addon->UldManager.NodeList[i];
+            var button = node == null || !node->IsVisible() ? null : node->GetAsAtkComponentButton();
+            if (button == null || button->ButtonTextNode == null || !button->IsEnabled) continue;
+            if (text.Length == 0 || Squeeze(button->ButtonTextNode->NodeText.ToString()) != text) continue;
+            var click = node->AtkEventManager.Event;
+            if (click == null) return false;
+            addon->ReceiveEvent(click->State.EventType, (int)click->Param, click);
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Presses Yes on an open yes/no box that asks exactly one of these questions (rows of the game's Addon
+    /// sheet). Any other box is left alone. Returns whether one was answered.
+    /// </summary>
+    public static bool AnswerYes(params uint[] questions)
+    {
+        var box = Asking(questions);
+        if (box == null) return false;
+        Fire(box, true, 0);
+        return true;
+    }
+
+    /// <summary>Is a yes/no box open that asks exactly this?</summary>
+    public static bool IsAsking(uint question) => Asking(question) != null;
+
+    private static AtkUnitBase* Asking(params uint[] questions)
+    {
+        for (var i = 1; i <= 10; i++)
+        {
+            var box = Services.GameGui.GetAddonByName<AddonSelectYesno>(Windows.YesNo, i);
+            if (box == null) return null;
+            var addon = (AtkUnitBase*)box;
+            if (!addon->IsVisible || !addon->IsReady || !addon->IsFullyLoaded() || box->PromptText == null) continue;
+            var asked = Squeeze(box->PromptText->NodeText.ToString());
+            if (asked.Length > 0 && Array.Exists(questions, q => AddonText(q) == asked)) return addon;
+        }
+        return null;
+    }
+
+    /// <summary>A text of the game's own windows, in the game's language, squeezed for comparing.</summary>
+    private static string AddonText(uint row) =>
+        Services.Data.GetExcelSheet<Lumina.Excel.Sheets.Addon>().GetRowOrDefault(row) is { } r ? Squeeze(r.Text.ExtractText()) : string.Empty;
+
+    /// <summary>Text without its spaces and line breaks (a window may wrap a text differently from the sheet).</summary>
+    private static string Squeeze(string text) => string.Concat(text.Where(c => !char.IsWhiteSpace(c) && !char.IsControl(c)));
 
     /// <summary>
     /// Does the open "how many?" box go up to exactly this many (so it's asking about this stack, not about
@@ -219,8 +277,15 @@ public static class Windows
     public const string PurifyResult = "PurifyResult";
     public const string PurifyAuto = "PurifyAutoDialog";
 
-    /// <summary>The trade with another player. A run never clicks anything in it: locking in and confirming are yours.</summary>
+    /// <summary>The trade with another player.</summary>
     public const string Trade = "Trade";
+    /// <summary>Texts of a trade, as rows of the game's Addon sheet: its "Trade" button, and what it asks.</summary>
+    public const uint TradeButtonText = 203;
+    /// <summary>"Complete trade?", once both sides have locked in.</summary>
+    public const uint AsksToComplete = 102223;
+    /// <summary>"Do you really want to trade..." an item with materia (which is lost), or a high-quality item.</summary>
+    public const uint AsksAboutMateria = 102433;
+    public const uint AsksAboutHq = 102434;
     /// <summary>"How many?", for part of a stack (and for gil).</summary>
     public const string Quantity = "InputNumeric";
 

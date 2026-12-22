@@ -20,7 +20,7 @@ public enum BulkActionKind
     PlaceInSaddlebag,
     RemoveFromSaddlebag,
 
-    /// <summary>Puts items in the trade you have open with another player (you confirm it in the game).</summary>
+    /// <summary>Gives items to the player you have a trade open with, five per trade, completing each trade.</summary>
     Trade,
 }
 
@@ -82,7 +82,7 @@ public static class BulkActions
         kind is BulkActionKind.Desynthesize or BulkActionKind.Discard or BulkActionKind.AetherialReduction
             or BulkActionKind.Trade;
 
-    /// <summary>Does the run press Yes on a yes/no box that follows? (Never in a trade: those are yours to answer.)</summary>
+    /// <summary>Does the run press Yes on a yes/no box that follows? (Not in a trade: there, only its own known questions are answered.)</summary>
     public static bool PressesYes(BulkActionKind kind, Configuration config) => kind switch
     {
         BulkActionKind.MenuEntry => config.CustomPressesYes,

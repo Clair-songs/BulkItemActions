@@ -24,8 +24,14 @@ public sealed record ItemInfo(
     bool Untradable, bool Unique, bool Collectable, uint CategoryId, string Category, int CategoryOrder,
     byte Rarity);
 
-/// <summary>An item on your side of a trade.</summary>
-public readonly record struct TradeItem(uint ItemId, bool Hq);
+/// <summary>An item on your side of a trade: the slot it's in (it stays there until the trade is done), and how many are offered.</summary>
+public readonly record struct TradeItem(ItemKey Key, int Quantity);
+
+/// <summary>
+/// The trade open with another player: who with, whether you've locked in your side, whether the game is
+/// still sending a change, and the gil on your side.
+/// </summary>
+public readonly record struct OpenTrade(string Partner, uint PartnerId, bool Locked, bool Syncing, int Gil);
 
 /// <summary>A materia melded into an item: its row in the Materia sheet and its grade (0 = I).</summary>
 public readonly record struct Melded(ushort Id, byte Grade);
@@ -433,24 +439,49 @@ public static unsafe class Bags
     /// <summary>The most items one trade holds on each side (gil has a slot of its own).</summary>
     public const int TradeSlots = 5;
 
-    /// <summary>The trade open with another player: who it's with, and whether you've locked in your side; or null.</summary>
-    public static (string Partner, bool Locked)? ActiveTrade()
+    /// <summary>The trade open with another player, or null.</summary>
+    public static OpenTrade? ActiveTrade()
     {
         var mgr = InventoryManager.Instance();
-        if (mgr == null || !Services.Condition[ConditionFlag.TradeOpen] || !GameUi.IsOpen(Windows.Trade)) return null;
+        if (mgr == null || !Services.Condition[ConditionFlag.TradeOpen]) return null;
         var locked = mgr->TradeLocalState is TradeState.LockedIn or TradeState.WaitingForConfirmation or TradeState.Confirmed;
-        return (mgr->TradePartnerNameString, locked);
+        var side = Container(InventoryType.HandIn);
+        var gil = side != null && side->Items != null && side->Size > TradeSlots ? side->Items[TradeSlots].Quantity : 0;
+        return new OpenTrade(mgr->TradePartnerNameString, mgr->TradePartnerEntityId, locked, mgr->TradeIsSyncPending, gil);
     }
 
-    /// <summary>The items on your side of the open trade.</summary>
+    /// <summary>
+    /// The items on your side of the open trade. Each slot is only a link to the item's own slot plus how many
+    /// are offered, so its fields are read directly: the game's own getters follow the link, losing the count.
+    /// </summary>
     public static List<TradeItem> TradeItems()
     {
         var list = new List<TradeItem>();
-        var mgr = InventoryManager.Instance();
-        if (mgr == null) return list;
-        foreach (ref var item in mgr->TradeItemsLocal[..TradeSlots])
-            if (!item.IsEmpty() && item.GetBaseItemId() is var id and not 0) list.Add(new TradeItem(id, item.IsHighQuality()));
+        var side = Container(InventoryType.HandIn);
+        if (side == null || side->Items == null) return list;
+        for (var i = 0; i < Math.Min(TradeSlots, (int)side->Size); i++)
+        {
+            var offer = side->Items + i;
+            if (!offer->IsSymbolic) continue;
+            var type = (InventoryType)offer->LinkedInventoryType;
+            int slot = offer->LinkedItemSlot;
+            if (Peek(type, slot) is { } held) list.Add(new TradeItem(new ItemKey(type, slot, held.ItemId, held.Hq), offer->Quantity));
+        }
         return list;
+    }
+
+    /// <summary>Sends a trade request to a player.</summary>
+    public static void RequestTrade(uint entityId)
+    {
+        var mgr = InventoryManager.Instance();
+        if (mgr != null) mgr->SendTradeRequest(entityId);
+    }
+
+    /// <summary>Is a trade request of yours waiting for the other player's answer?</summary>
+    public static bool TradeRequestPending()
+    {
+        var mgr = InventoryManager.Instance();
+        return mgr != null && mgr->TradeLocalState == TradeState.TradeRequestPending;
     }
 
     /// <summary>The items saved in any of your gear sets (base item ids).</summary>

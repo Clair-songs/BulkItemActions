@@ -13,8 +13,9 @@ public readonly record struct RunNote(string Item, string Text, bool Ok);
 /// Runs an action on the selected items, one at a time, from the framework update: opens the item's
 /// menu from the window it's in (bags, armoury chest, retainer or saddlebag), picks the entry, answers
 /// the dialog that follows, and waits for the item to change (gone, moved, one fewer, or spiritbond
-/// reset) and the character to be free again. For a trade, it only puts items in: locking in and
-/// confirming stay with you.
+/// reset) and the character to be free again. A trade takes five items at a time: the run fills the open
+/// trade, completes it, and asks the same player for another until everything is traded. It stops, and
+/// asks no more, as soon as a trade is canceled or isn't accepted.
 /// </summary>
 public sealed class Runner
 {
@@ -25,6 +26,16 @@ public sealed class Runner
         WaitFree,
         WaitMenu,
         FollowUp,
+
+        // Trades only, once the items of this trade are in it.
+        /// <summary>Lock in your side.</summary>
+        LockIn,
+        /// <summary>Wait for the other player to lock in, then answer "Complete trade?".</summary>
+        Confirm,
+        /// <summary>The trade closed: see whether the items went.</summary>
+        Settle,
+        /// <summary>Ask the same player for another trade, for the items left.</summary>
+        Request,
     }
 
     /// <summary>How long one item may take, from picking the entry to being done.</summary>
@@ -85,9 +96,15 @@ public sealed class Runner
     /// keeps some on the whole time, so they don't mean the character is in the middle of something.
     /// </summary>
     private HashSet<ConditionFlag> expected = [];
-    /// <summary>For a trade: who it's with, and how many of the current item were in it before.</summary>
+    /// <summary>For a trade: who it's with.</summary>
     private string partner = string.Empty;
-    private int inTradeBefore;
+    private uint partnerId;
+    /// <summary>What this run has put (or found) in the open trade, and how many of each: only exactly this is ever confirmed.</summary>
+    private readonly Dictionary<ItemKey, int> batch = [];
+    /// <summary>For the next trade's request: how often it was sent, when, and when it was last seen waiting for an answer.</summary>
+    private int requests;
+    private DateTime requestedAt;
+    private DateTime? pendingAt;
     /// <summary>We've filled in the "how many?" box for the current item.</summary>
     private bool quantitySent;
 
@@ -111,7 +128,7 @@ public sealed class Runner
     public string Status { get; private set; } = string.Empty;
     public IReadOnlyList<RunNote> Notes => notes;
     /// <summary>The item being worked on (so the list can mark it), or null.</summary>
-    public ItemKey? Working => Running && step != Step.Next ? current.Now : null;
+    public ItemKey? Working => Running && step is Step.OpenWindow or Step.WaitFree or Step.WaitMenu or Step.FollowUp ? current.Now : null;
 
     /// <summary>
     /// Why a run of the action on the selection can't start, or null when it can. A move is checked in
@@ -164,14 +181,10 @@ public sealed class Runner
         var untradable = picks.Count(k => Bags.Info(k.ItemId).Untradable);
         if (untradable > 0)
             return $"{untradable} of the selected items can't be traded. Deselect {(untradable == 1 ? "it" : "them")} first.";
-        if (picks.All(trade.Contains)) return "Everything you selected is in the trade. Check it, then confirm it in the game.";
-        if (trade.Items.Count >= Bags.TradeSlots) return "The trade is full. Check it, then confirm it in the game.";
-        return null;
+        if (trade.Items.Any(i => !selection.Contains(i.Key)))
+            return "Something you haven't ticked is in the trade. Tick it or take it out first.";
+        return open.Gil > 0 ? "There's gil in the trade. Take it out first, or finish this trade yourself." : null;
     }
-
-    /// <summary>The selected items that go in the open trade next: those not in it yet, as many as it has room for.</summary>
-    public List<ItemKey> NextForTrade() =>
-        selection.Ordered().Where(k => !trade.Contains(k)).Take(Math.Max(0, Bags.TradeSlots - trade.Items.Count)).ToList();
 
     /// <summary>For a move: a unique item that's already where it would go, or too few free slots there.</summary>
     private static string? RoomProblem(BulkActionKind kind, List<ItemKey> picks)
@@ -203,14 +216,24 @@ public sealed class Runner
     public string? Start(BulkActionKind kind)
     {
         if (CannotStart(kind) is { } why) return why;
-        var picks = kind == BulkActionKind.Trade ? NextForTrade() : selection.Ordered();
+        var picks = selection.Ordered();
 
         action = kind;
         labels = BulkActions.Labels(config, kind);
         pressYes = BulkActions.PressesYes(kind, config);
         queue.Clear();
         notes.Clear();
-        foreach (var k in picks) queue.AddLast((k, k));
+        batch.Clear();
+        foreach (var k in picks)
+        {
+            // Already in the trade, put there by hand: it goes with this trade as it is.
+            if (kind == BulkActionKind.Trade && trade.Items.FirstOrDefault(i => i.Key == k) is { Quantity: > 0 } there)
+            {
+                batch[k] = there.Quantity;
+                trade.Offered(k, Bags.Peek(k.Container, k.Slot)!.Value.Quantity);
+            }
+            else queue.AddLast((k, k));
+        }
         Total = picks.Count;
         Done = 0;
         Skipped = 0;
@@ -218,6 +241,7 @@ public sealed class Runner
         territory = Services.ClientState.TerritoryType;
         retainerId = Bags.ActiveRetainer()?.Id ?? 0;
         partner = trade.Open?.Partner ?? string.Empty;
+        partnerId = trade.Open?.PartnerId ?? 0;
         expected = BulkActions.IsMove(kind) || kind == BulkActionKind.Trade
             ? WindowFlags.Where(f => Services.Condition[f]).ToHashSet()
             : [];
@@ -241,11 +265,11 @@ public sealed class Runner
 
     /// <summary>
     /// "3 done, 1 skipped, 2 not reached." The item being worked on when a run stops counts as not reached
-    /// (it's still selected); between items, the step is Next and nothing is in hand.
+    /// (it's still selected), and so do items in a trade that didn't go through.
     /// </summary>
     private string Summary()
     {
-        var notReached = queue.Count + (step != Step.Next ? 1 : 0);
+        var notReached = Total - Done - Skipped;
         return $"{Done} done" + (Skipped > 0 ? $", {Skipped} skipped" : "") + (notReached > 0 ? $", {notReached} not reached" : "") + ".";
     }
 
@@ -355,7 +379,7 @@ public sealed class Runner
                     Windows.MenuCancel();
                     break;
                 }
-                if (Busy() || AnyDialogOpen())
+                if (Busy() || AnyDialogOpen() || (action == BulkActionKind.Trade && !GameUi.IsOpen(Windows.Trade)))
                 {
                     if (InStep > TimeSpan.FromSeconds(20)) Stop("The game stayed busy for 20 seconds (a window or an action was in the way).");
                     break;
@@ -390,17 +414,9 @@ public sealed class Runner
                 lastClick = DateTime.Now;
                 if (action == BulkActionKind.Trade)
                 {
-                    if (trade.Items.Count >= Bags.TradeSlots)
-                    {
-                        Stop("The trade is full.");
-                        break;
-                    }
-                    inTradeBefore = InTrade();
-                    if (GameUi.OfferInTrade(now.Container, now.Slot))
-                    {
-                        Go(Step.FollowUp);
-                        break;
-                    }
+                    if (GameUi.OfferInTrade(now.Container, now.Slot)) Go(Step.FollowUp);
+                    else Stop("Couldn't put items in the trade.");
+                    break;
                 }
                 GameUi.OpenItemMenu(now.Container, now.Slot, owner);
                 Go(Step.WaitMenu);
@@ -434,16 +450,168 @@ public sealed class Runner
             case Step.FollowUp:
                 FollowUp();
                 break;
+
+            case Step.LockIn:
+                LockIn();
+                break;
+
+            case Step.Confirm:
+                Confirm();
+                break;
+
+            case Step.Settle:
+                SettleTrade();
+                break;
+
+            case Step.Request:
+                RequestNext();
+                break;
         }
     }
 
+    /// <summary>Locks in your side of the trade, once it holds exactly what the run put there.</summary>
+    private void LockIn()
+    {
+        if (trade.Open is not { } open)
+        {
+            Go(Step.Settle);
+            return;
+        }
+        if (open.Locked)
+        {
+            Go(Step.Confirm);
+            return;
+        }
+        Status = $"Locking in the trade with {partner}.";
+        if (GameUi.AnswerYes(TradeQuestions))
+        {
+            Clicked();
+            return;
+        }
+        if (GameUi.IsOpen(Windows.YesNo))
+        {
+            Status = "Answer the game's yes/no box.";
+            stepStart = DateTime.Now;
+            return;
+        }
+        // A moment for the last item to settle, and between two presses.
+        if (open.Syncing || InStep < TimeSpan.FromMilliseconds(500) || DateTime.Now - lastClick < TimeSpan.FromSeconds(2)) return;
+        if (InStep > ItemTimeout)
+        {
+            Stop("Couldn't lock in the trade. Finish or cancel this one yourself.");
+            return;
+        }
+        if (TradeIsOurs(open) && GameUi.PressTrade()) Clicked();
+    }
+
+    /// <summary>Waits for the other player, then answers "Complete trade?" (that box only).</summary>
+    private void Confirm()
+    {
+        if (trade.Open is not { } open)
+        {
+            Go(Step.Settle);
+            return;
+        }
+        if (!open.Locked)
+        {
+            // Something changed in the trade, which unlocks both sides.
+            Go(Step.LockIn);
+            return;
+        }
+        Status = $"Waiting for {partner} to accept the trade.";
+        if (DateTime.Now - lastClick < TimeSpan.FromMilliseconds(500) || !GameUi.IsAsking(Windows.AsksToComplete)) return;
+        if (TradeIsOurs(open) && GameUi.AnswerYes(Windows.AsksToComplete)) Clicked();
+    }
+
+    /// <summary>Is the trade with the right player, holding exactly what the run put in it? Stops the run if not.</summary>
+    private bool TradeIsOurs(OpenTrade open)
+    {
+        if (open.PartnerId != partnerId)
+        {
+            Stop("You're trading with another player now.");
+            return false;
+        }
+        var same = open.Gil == 0 && trade.Items.Count == batch.Count
+            && trade.Items.All(i => batch.TryGetValue(i.Key, out var quantity) && quantity == i.Quantity);
+        if (!same) Stop("Your side of the trade was changed. Finish or cancel this trade yourself.");
+        return same;
+    }
+
+    /// <summary>After a trade closed: counts what went, and goes on to the next trade, or ends the run.</summary>
+    private void SettleTrade()
+    {
+        Status = "Checking what was traded.";
+        if (trade.Settling) return;
+        Done += trade.LastWent;
+        var all = trade.LastWent >= batch.Count;
+        batch.Clear();
+        if (!all) Stop("The trade was canceled or didn't go through.");
+        else Go(queue.Count > 0 ? Step.Request : Step.Next);
+    }
+
+    /// <summary>
+    /// Asks the same player for another trade and waits for them to accept. The request is sent again only if
+    /// it never went out; once they've turned it down, or a minute passes, the run stops.
+    /// </summary>
+    private void RequestNext()
+    {
+        if (trade.Open is { } open)
+        {
+            if (open.PartnerId != partnerId) Stop("You're trading with another player now.");
+            else Go(Step.Next);
+            return;
+        }
+        Status = $"Waiting for {partner} to accept the next trade ({queue.Count} item{(queue.Count == 1 ? "" : "s")} left).";
+        // A pause after the last trade; also resets the request's state for this trade.
+        if (InStep < TimeSpan.FromSeconds(1))
+        {
+            requests = 0;
+            pendingAt = null;
+            return;
+        }
+        if (InStep > TimeSpan.FromSeconds(60))
+        {
+            Stop($"{partner} didn't accept the next trade.");
+            return;
+        }
+        if (Bags.TradeRequestPending())
+        {
+            pendingAt = DateTime.Now;
+            return;
+        }
+        if (pendingAt is { } seen)
+        {
+            // Answered: an accepted trade opens within a moment.
+            if (DateTime.Now - seen > TimeSpan.FromSeconds(3)) Stop($"{partner} didn't accept the next trade.");
+            return;
+        }
+        if (requests >= 3 || (requests > 0 && DateTime.Now - requestedAt < TimeSpan.FromSeconds(4)) || Busy()) return;
+        if (Services.Objects.SearchByEntityId(partnerId) is not { } player || player.Name.TextValue != partner)
+        {
+            Stop($"{partner} isn't nearby anymore.");
+            return;
+        }
+        requests++;
+        requestedAt = DateTime.Now;
+        Bags.RequestTrade(partnerId);
+    }
+
+    /// <summary>What the game asks about an item in a trade; you agreed to both when you started the run.</summary>
+    private static readonly uint[] TradeQuestions = [Windows.AsksAboutMateria, Windows.AsksAboutHq];
+
     private void NextItem()
     {
+        // This trade is full, or holds the last items: complete it.
+        if (batch.Count > 0 && (queue.Count == 0 || trade.Items.Count >= Bags.TradeSlots))
+        {
+            Go(Step.LockIn);
+            return;
+        }
         if (queue.Count == 0)
         {
             Running = false;
             Status = action == BulkActionKind.Trade && Done > 0
-                ? $"{Done} item{(Done == 1 ? " is" : "s are")} in the trade{(Skipped > 0 ? $" ({Skipped} skipped)" : "")}. Check it, then confirm it in the game."
+                ? $"Traded {Done} item{(Done == 1 ? "" : "s")} with {partner}{(Skipped > 0 ? $" ({Skipped} skipped)" : "")}."
                 : $"Finished. {Summary()}";
             Services.Chat.Print($"[Bulk Item Actions] {BulkActions.Title(action)}: {Status}");
             return;
@@ -495,6 +663,11 @@ public sealed class Runner
             {
                 Windows.Yes();
                 Answered();
+                return;
+            }
+            if (action == BulkActionKind.Trade && GameUi.AnswerYes(TradeQuestions))
+            {
+                Clicked();
                 return;
             }
             // "How many?" for a stack: all of it. Only a box that goes up to exactly this stack's size, so
@@ -633,19 +806,18 @@ public sealed class Runner
     private static bool TradeOpen => Services.Condition[ConditionFlag.TradeOpen];
 
     /// <summary>
-    /// For a trade: why it can't go on (it closed, it's with someone else now, or you locked it in), or null.
-    /// Any other run stops when a trade opens: it presses Yes on yes/no boxes, and a trade's are yours to answer.
+    /// For a trade that's being filled: why it can't go on (it closed, it's with someone else now, or you
+    /// locked it in), or null. The later steps look at the trade themselves.
+    /// Any other run stops when a trade opens: it presses Yes on yes/no boxes, and mustn't accept a trade by doing so.
     /// </summary>
     private string? TradeGone()
     {
         if (action != BulkActionKind.Trade) return TradeOpen ? "A trade opened." : null;
+        if (step is Step.LockIn or Step.Confirm or Step.Settle or Step.Request) return null;
         if (trade.Open is not { } open) return "The trade closed.";
-        if (open.Partner != partner) return "You're trading with another player now.";
+        if (open.PartnerId != partnerId) return "You're trading with another player now.";
         return open.Locked ? "You locked in the trade." : null;
     }
-
-    /// <summary>How many of the current item's kind are in the trade.</summary>
-    private int InTrade() => trade.Items.Count(i => i.ItemId == current.Now.ItemId && i.Hq == current.Now.Hq);
 
     /// <summary>May the current item's action ask how many (a stack that's moved or traded)?</summary>
     private bool AsksQuantity => before.Quantity > 1 && (action == BulkActionKind.Trade || BulkActions.IsMove(action));
@@ -656,11 +828,12 @@ public sealed class Runner
 
     /// <summary>
     /// Has the item changed since the entry was picked (gone, other item, fewer, or spiritbond spent)? In a
-    /// trade it stays in its slot until you confirm, so there: is it in the trade?
+    /// trade it stays in its slot until the trade is done, so there: is the whole stack in the trade? (A stack
+    /// shows up in it before its "how many?" box is answered.)
     /// </summary>
     private bool Changed()
     {
-        if (action == BulkActionKind.Trade) return InTrade() > inTradeBefore;
+        if (action == BulkActionKind.Trade) return trade.Items.Any(i => i.Key == current.Now && i.Quantity == before.Quantity);
         var now = Bags.Peek(current.Now.Container, current.Now.Slot);
         if (now is not { } n) return true;
         if (n.ItemId != before.ItemId || n.Hq != before.Hq) return true;
@@ -681,8 +854,8 @@ public sealed class Runner
         }
         else if (action == BulkActionKind.Trade)
         {
-            // Still selected until the trade goes through (TradeWatch deselects it then).
-            Done++;
+            // Counted and deselected once the trade goes through.
+            batch[current.Now] = before.Quantity;
             Note(current.Now, "put in the trade.", true);
             trade.Offered(current.Now, before.Quantity);
         }
