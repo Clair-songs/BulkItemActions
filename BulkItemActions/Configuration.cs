@@ -36,12 +36,6 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>The action picked in the window.</summary>
     public BulkActionKind Action { get; set; } = BulkActionKind.Desynthesize;
 
-    /// <summary>For "Menu entry by name": the entry's text, as the item menu shows it.</summary>
-    public string CustomEntry { get; set; } = string.Empty;
-
-    /// <summary>For "Menu entry by name": press Yes on a yes/no box that follows.</summary>
-    public bool CustomPressesYes { get; set; }
-
     /// <summary>
     /// The menu entry's text for a built-in action, when the client isn't in English (empty or missing:
     /// the English text).
@@ -104,6 +98,8 @@ public sealed class Configuration : IPluginConfiguration
     /// </summary>
     public void Migrate()
     {
+        // "Menu entry by name" was removed in 0.1.49.
+        if (Action == BulkActionKind.MenuEntry) Action = BulkActionKind.Desynthesize;
         if (Version >= 3) return;
         if (Version < 2)
         {

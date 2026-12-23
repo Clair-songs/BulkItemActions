@@ -11,7 +11,7 @@ public enum BulkActionKind
     ExtractMateria,
     AetherialReduction,
 
-    /// <summary>Any entry of the item menu, by the text you type.</summary>
+    /// <summary>Retired in 0.1.49 (any entry of the item menu, by name). Kept because saved settings may still hold it.</summary>
     MenuEntry,
 
     // Moves, while the retainer's or saddlebag's window is open.
@@ -41,12 +41,11 @@ public static class BulkActions
             BulkActionKind.PlaceInSaddlebag, BulkActionKind.RemoveFromSaddlebag,
             BulkActionKind.EntrustToRetainer, BulkActionKind.RetrieveFromRetainer,
         ]),
-        ("Other", [BulkActionKind.ExtractMateria, BulkActionKind.Trade, BulkActionKind.MenuEntry]),
+        ("Other", [BulkActionKind.ExtractMateria, BulkActionKind.Trade]),
     ];
 
     /// <summary>The action's name in the window (the English menu entry's text, for the built-in ones).</summary>
-    public static string Title(BulkActionKind kind) =>
-        kind == BulkActionKind.MenuEntry ? "Menu entry by name" : EnglishLabel(kind);
+    public static string Title(BulkActionKind kind) => EnglishLabel(kind);
 
     /// <summary>The action's name in English: its entry in the English client's item menu.</summary>
     public static string EnglishLabel(BulkActionKind kind) => kind switch
@@ -66,11 +65,8 @@ public static class BulkActions
     };
 
     /// <summary>The menu entry a run looks for: your own text if you set one, else the English one.</summary>
-    public static string Label(Configuration config, BulkActionKind kind)
-    {
-        if (kind == BulkActionKind.MenuEntry) return config.CustomEntry.Trim();
-        return config.MenuLabels.TryGetValue(kind, out var own) && !string.IsNullOrWhiteSpace(own) ? own.Trim() : EnglishLabel(kind);
-    }
+    private static string Label(Configuration config, BulkActionKind kind) =>
+        config.MenuLabels.TryGetValue(kind, out var own) && !string.IsNullOrWhiteSpace(own) ? own.Trim() : EnglishLabel(kind);
 
     /// <summary>
     /// The menu entries a run accepts, best first. The saddlebag has one for the whole stack ("Add All to
@@ -98,12 +94,7 @@ public static class BulkActions
 
     /// <summary>Does the run press Yes on a yes/no box that follows? (Not in a trade: there, only its own known
     /// questions are answered. Nor for a move, which asks nothing: a box that opens during one is something else, like an invite.)</summary>
-    public static bool PressesYes(BulkActionKind kind, Configuration config) => kind switch
-    {
-        BulkActionKind.MenuEntry => config.CustomPressesYes,
-        BulkActionKind.Trade => false,
-        _ => !IsMove(kind),
-    };
+    public static bool PressesYes(BulkActionKind kind) => kind != BulkActionKind.Trade && !IsMove(kind);
 
     /// <summary>Does the action take one of a stack at a time (so "whole stacks" goes round again)?</summary>
     public static bool OneAtATime(BulkActionKind kind) =>
@@ -138,11 +129,11 @@ public static class BulkActions
     };
 
     /// <summary>
-    /// Can the action be done to this item? It has to be where the action takes items from (a menu entry
-    /// by name: anywhere, the menu decides); then each action's own rule.
+    /// Can the action be done to this item? It has to be where the action takes items from; then
+    /// each action's own rule.
     /// </summary>
     public static bool AppliesTo(BulkActionKind kind, BagItem item) =>
-        (kind == BulkActionKind.MenuEntry || Bags.In(From(kind), item.Container)) && kind switch
+        Bags.In(From(kind), item.Container) && kind switch
     {
         BulkActionKind.Desynthesize => item.Info.CanDesynth,
         BulkActionKind.Discard => !item.Info.Indisposable,

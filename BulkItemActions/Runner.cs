@@ -146,11 +146,9 @@ public sealed class Runner
     {
         if (Running) return "A run is already in progress.";
         if (!Services.ClientState.IsLoggedIn) return "Log in first.";
-        if (BulkActions.Label(config, kind).Length == 0) return "Type the menu entry's name first.";
         var picks = selection.Ordered();
         if (picks.Count == 0 && !(kind == BulkActionKind.Trade && selection.Gil > 0)) return "Select some items first.";
         if (kind != BulkActionKind.Trade && TradeOpen) return "Finish or cancel your trade first.";
-        if (kind == BulkActionKind.MenuEntry) return null;
         if (kind == BulkActionKind.Trade && TradeProblem(picks) is { } problem) return problem;
 
         var from = BulkActions.From(kind);
@@ -263,7 +261,7 @@ public sealed class Runner
 
         action = kind;
         labels = BulkActions.Labels(config, kind);
-        pressYes = BulkActions.PressesYes(kind, config);
+        pressYes = BulkActions.PressesYes(kind);
         queue.Clear();
         notes.Clear();
         batch.Clear();
@@ -814,14 +812,7 @@ public sealed class Runner
             Succeed();
             return;
         }
-        // A menu entry by name may do something that doesn't change the item (Try On, Link, ...):
-        // done once its menu and any box are gone and the character is free.
-        if (action == BulkActionKind.MenuEntry && settled && InStep > TimeSpan.FromSeconds(1))
-        {
-            Succeed();
-            return;
-        }
-        // A yes/no that's yours to answer (a menu entry's with "Press Yes" off, or one a move didn't cause): wait for you, however long.
+        // A yes/no that's yours to answer (one a move didn't cause, like an invite): wait for you, however long.
         if (!pressYes && GameUi.IsOpen(Windows.YesNo))
         {
             Status = $"{BulkActions.Title(action)}: {Bags.Name(current.Now)}: answer the game's yes/no box.";

@@ -19,18 +19,33 @@ namespace BulkItemActions;
 /// </summary>
 internal static class Palette
 {
-    public static readonly Vector4 Card = Rgb(0x1f, 0x1f, 0x1f);
+    public static readonly Vector4 Card = Rgb(0x1b, 0x1c, 0x20);
+    public static readonly Vector4 TitleBar = Rgb(0x26, 0x28, 0x2f);
+    /// <summary>The border of the window and its popups.</summary>
+    public static readonly Vector4 CardBorder = Rgb(0x3a, 0x3c, 0x44);
     /// <summary>A card that floats over the window (the item card).</summary>
-    public static readonly Vector4 Raised = Rgb(0x2e, 0x30, 0x33);
-    public static readonly Vector4 Text = new(1, 1, 1, 0.93f);
-    public static readonly Vector4 Muted = new(1, 1, 1, 0.57f);
-    public static readonly Vector4 Hairline = new(1, 1, 1, 0.08f);
-    public static readonly Vector4 Band = new(1, 1, 1, 0.045f);
-    public static readonly Vector4 ButtonBorder = new(1, 1, 1, 0.22f);
-    public static readonly Vector4 Hover = new(1, 1, 1, 0.075f);
-    public static readonly Vector4 Pressed = new(1, 1, 1, 0.15f);
-    public static readonly Vector4 Field = new(1, 1, 1, 0.10f);
-    public static readonly Vector4 Accent = Rgb(0x37, 0x8a, 0xdd);
+    public static readonly Vector4 Raised = Rgb(0x2e, 0x30, 0x38);
+    public static readonly Vector4 Text = Rgb(0xe6, 0xe6, 0xe6);
+    public static readonly Vector4 Muted = Rgb(0xa3, 0xa6, 0xaf);
+    /// <summary>The line between the list's rows.</summary>
+    public static readonly Vector4 RowLine = Rgb(0x2c, 0x2e, 0x36);
+    /// <summary>Buttons, fields and boxes, and their border.</summary>
+    public static readonly Vector4 Control = Rgb(0x2b, 0x2d, 0x35);
+    public static readonly Vector4 ControlHover = Rgb(0x36, 0x39, 0x43);
+    public static readonly Vector4 ControlPressed = Rgb(0x3f, 0x43, 0x4f);
+    public static readonly Vector4 ControlBorder = Rgb(0x41, 0x44, 0x4e);
+    public static readonly Vector4 BoxBorder = Rgb(0x5a, 0x5e, 0x6a);
+    /// <summary>Something switched on or chosen: a place, the current action.</summary>
+    public static readonly Vector4 On = Rgb(0x34, 0x50, 0x6e);
+    public static readonly Vector4 OnHover = Rgb(0x3f, 0x5f, 0x82);
+    /// <summary>A row under the mouse.</summary>
+    public static readonly Vector4 Hover = new(1, 1, 1, 0.06f);
+    public static readonly Vector4 Pressed = new(1, 1, 1, 0.12f);
+    /// <summary>The main button (Run).</summary>
+    public static readonly Vector4 Main = Rgb(0x22, 0x3a, 0x52);
+    public static readonly Vector4 MainHover = Rgb(0x2a, 0x48, 0x66);
+    public static readonly Vector4 MainBorder = Rgb(0x3f, 0x6f, 0x9c);
+    public static readonly Vector4 Accent = Rgb(0x7d, 0xb7, 0xf0);
     public static readonly Vector4 Success = Rgb(0x97, 0xc4, 0x59);
     public static readonly Vector4 Warning = Rgb(0xef, 0x9f, 0x27);
     public static readonly Vector4 Danger = Rgb(0xf0, 0x95, 0x95);
@@ -119,33 +134,35 @@ public sealed class MainWindow : Window
     {
         Color(ImGuiCol.WindowBg, Palette.Card);
         Color(ImGuiCol.PopupBg, Palette.Card);
-        Color(ImGuiCol.TitleBg, Palette.Card);
-        Color(ImGuiCol.TitleBgActive, Palette.Card);
-        Color(ImGuiCol.TitleBgCollapsed, Palette.Card);
-        Color(ImGuiCol.Border, Palette.Hairline);
+        Color(ImGuiCol.TitleBg, Palette.TitleBar);
+        Color(ImGuiCol.TitleBgActive, Palette.TitleBar);
+        Color(ImGuiCol.TitleBgCollapsed, Palette.TitleBar);
+        Color(ImGuiCol.Border, Palette.CardBorder);
+        Color(ImGuiCol.Separator, Palette.CardBorder);
         Color(ImGuiCol.Text, Palette.Text);
         Color(ImGuiCol.TextDisabled, Palette.Muted);
-        Color(ImGuiCol.Button, Vector4.Zero);
-        Color(ImGuiCol.ButtonHovered, Palette.Hover);
-        Color(ImGuiCol.ButtonActive, Palette.Pressed);
-        Color(ImGuiCol.Header, Vector4.Zero);
+        Color(ImGuiCol.Button, Palette.Control);
+        Color(ImGuiCol.ButtonHovered, Palette.ControlHover);
+        Color(ImGuiCol.ButtonActive, Palette.ControlPressed);
+        Color(ImGuiCol.Header, Palette.On);
         Color(ImGuiCol.HeaderHovered, Palette.Hover);
         Color(ImGuiCol.HeaderActive, Palette.Pressed);
-        Color(ImGuiCol.FrameBg, Palette.Field);
-        Color(ImGuiCol.FrameBgHovered, Palette.Pressed);
-        Color(ImGuiCol.FrameBgActive, Palette.Pressed);
-        Color(ImGuiCol.CheckMark, Palette.Accent);
+        Color(ImGuiCol.FrameBg, Palette.Control);
+        Color(ImGuiCol.FrameBgHovered, Palette.ControlHover);
+        Color(ImGuiCol.FrameBgActive, Palette.ControlPressed);
+        Color(ImGuiCol.PlotHistogram, Palette.MainBorder);
         Color(ImGuiCol.TableHeaderBg, Vector4.Zero);
-        Color(ImGuiCol.TableBorderLight, Palette.Hairline);
+        Color(ImGuiCol.TableBorderLight, Palette.RowLine);
+        Color(ImGuiCol.TableBorderStrong, Palette.RowLine);
         Color(ImGuiCol.TableRowBg, Vector4.Zero);
         Color(ImGuiCol.TableRowBgAlt, Vector4.Zero);
         Color(ImGuiCol.ScrollbarBg, Vector4.Zero);
 
-        Var(ImGuiStyleVar.WindowRounding, 12f);
-        Var(ImGuiStyleVar.PopupRounding, 8f);
-        Var(ImGuiStyleVar.ChildRounding, 8f);
-        Var(ImGuiStyleVar.FrameRounding, 8f);
-        Var(ImGuiStyleVar.WindowPadding, new Vector2(14, 12));
+        Var(ImGuiStyleVar.WindowRounding, 8f);
+        Var(ImGuiStyleVar.PopupRounding, 6f);
+        Var(ImGuiStyleVar.ChildRounding, 4f);
+        Var(ImGuiStyleVar.FrameRounding, 4f);
+        Var(ImGuiStyleVar.WindowPadding, new Vector2(10, 10));
         // Button padding and spacing are set in Draw, for the contents only: set here, they'd reach the
         // title bar too and push the close button onto Dalamud's window menu button.
         Var(ImGuiStyleVar.WindowBorderSize, 1f);
@@ -190,8 +207,8 @@ public sealed class MainWindow : Window
         }
         if (startError != null && selection.Count != errorSelectionCount) startError = null;
 
-        using var style = ImRaii.PushStyle(ImGuiStyleVar.FramePadding, new Vector2(10, 5))
-            .Push(ImGuiStyleVar.ItemSpacing, new Vector2(8, 7))
+        using var style = ImRaii.PushStyle(ImGuiStyleVar.FramePadding, new Vector2(9, 4))
+            .Push(ImGuiStyleVar.ItemSpacing, new Vector2(6, 8))
             .Push(ImGuiStyleVar.CellPadding, new Vector2(6, 3));
         // What the list could show (after the places, search and filters): the Categories popup offers its
         // types. The list shows only the types chosen there, if any.
@@ -210,14 +227,74 @@ public sealed class MainWindow : Window
         var trading = config.Action == BulkActionKind.Trade;
         DrawList(shown, footerHeight + (trading ? TradeBoxHeight + ImGui.GetStyle().ItemSpacing.Y : 0));
         if (trading) DrawTradeBox();
-        using (Outlined()) DrawFooter();
-        DrawDiscardPopup();
-        DrawTradePopup();
+        using (Outlined())
+        {
+            DrawFooter();
+            DrawDiscardPopup();
+            DrawTradePopup();
+        }
     }
 
     /// <summary>Outline buttons and fields.</summary>
     private static IDisposable Outlined() =>
-        new DisposableGroup(ImRaii.PushStyle(ImGuiStyleVar.FrameBorderSize, 1f), ImRaii.PushColor(ImGuiCol.Border, Palette.ButtonBorder));
+        new DisposableGroup(ImRaii.PushStyle(ImGuiStyleVar.FrameBorderSize, 1f), ImRaii.PushColor(ImGuiCol.Border, Palette.ControlBorder));
+
+    /// <summary>The look of a button that starts something: blue, or red for Discard.</summary>
+    private static IDisposable MainButton(bool danger) => danger
+        ? ImRaii.PushColor(ImGuiCol.Button, Palette.Tint(Palette.Danger))
+            .Push(ImGuiCol.ButtonHovered, Palette.Tint(Palette.Danger, 0.26f))
+            .Push(ImGuiCol.ButtonActive, Palette.Tint(Palette.Danger, 0.34f))
+            .Push(ImGuiCol.Text, Palette.Danger)
+            .Push(ImGuiCol.Border, Palette.Tint(Palette.Danger, 0.5f))
+        : ImRaii.PushColor(ImGuiCol.Button, Palette.Main)
+            .Push(ImGuiCol.ButtonHovered, Palette.MainHover)
+            .Push(ImGuiCol.ButtonActive, Palette.On)
+            .Push(ImGuiCol.Text, Palette.Accent)
+            .Push(ImGuiCol.Border, Palette.MainBorder);
+
+    /// <summary>The look of a button that's switched on (nothing when it's off).</summary>
+    private static IDisposable Lit(bool on) =>
+        ImRaii.PushColor(ImGuiCol.Button, Palette.On, on).Push(ImGuiCol.ButtonHovered, Palette.OnHover, on);
+
+    /// <summary>
+    /// A small checkbox with its label (none after "##"): ImGui's own is as tall as a button. As tall as
+    /// one to click, though, so text beside it lines up. Returns whether it was clicked.
+    /// </summary>
+    private static bool Check(string label, ref bool on, bool mixed = false)
+    {
+        var text = label.Split("##")[0];
+        var height = ImGui.GetFrameHeight();
+        var side = MathF.Round(ImGui.GetTextLineHeight() * 0.9f);
+        var gap = ImGui.GetStyle().ItemInnerSpacing.X + 2;
+        // With no label, the box sits in the middle of a square, which is easier to hit.
+        var width = text.Length == 0 ? height : side + gap + ImGui.CalcTextSize(text).X;
+        var pos = ImGui.GetCursorScreenPos();
+        ImGui.AlignTextToFramePadding(); // so what follows on the line sits level with the box
+        var clicked = ImGui.InvisibleButton(label, new Vector2(width, height));
+        if (clicked) on = !on;
+
+        var draw = ImGui.GetWindowDrawList();
+        var min = new Vector2(MathF.Round(text.Length == 0 ? pos.X + (width - side) / 2 : pos.X), MathF.Round(pos.Y + (height - side) / 2));
+        var max = min + new Vector2(side);
+        var hovered = ImGui.IsItemHovered();
+        draw.AddRectFilled(min, max, ImGui.GetColorU32(hovered ? Palette.ControlHover : Palette.Control), 3f);
+        draw.AddRect(min, max, ImGui.GetColorU32(hovered ? Palette.Accent : Palette.BoxBorder), 3f);
+        var mark = ImGui.GetColorU32(Palette.Accent);
+        var thick = MathF.Max(1.5f, side / 8);
+        if (mixed)
+        {
+            draw.AddLine(min + new Vector2(side * 0.25f, side * 0.5f), min + new Vector2(side * 0.75f, side * 0.5f), mark, thick);
+        }
+        else if (on)
+        {
+            var corner = min + new Vector2(side * 0.43f, side * 0.72f);
+            draw.AddLine(min + new Vector2(side * 0.22f, side * 0.52f), corner, mark, thick);
+            draw.AddLine(corner, min + new Vector2(side * 0.78f, side * 0.28f), mark, thick);
+        }
+        if (text.Length > 0)
+            draw.AddText(new Vector2(min.X + side + gap, pos.Y + ImGui.GetStyle().FramePadding.Y), ImGui.GetColorU32(ImGuiCol.Text), text);
+        return clicked;
+    }
 
     private sealed class DisposableGroup(params IDisposable[] parts) : IDisposable
     {
@@ -261,33 +338,12 @@ public sealed class MainWindow : Window
         {
             ImGui.SameLine();
             var whole = config.WholeStacks;
-            if (ImGui.Checkbox("Whole stacks", ref whole))
+            if (Check("Whole stacks", ref whole))
             {
                 config.WholeStacks = whole;
                 config.Save();
             }
             if (ImGui.IsItemHovered()) ImGui.SetTooltip("Desynthesis and reduction use one item at a time. When on, the run repeats until the whole stack is gone.");
-        }
-
-        if (config.Action == BulkActionKind.MenuEntry)
-        {
-            ImGui.SameLine();
-            ImGui.SetNextItemWidth(150);
-            var entry = config.CustomEntry;
-            if (ImGui.InputTextWithHint("##entry", "Entry, e.g. Hand Over", ref entry, 64))
-            {
-                config.CustomEntry = entry;
-                config.Save();
-            }
-            if (ImGui.IsItemHovered()) ImGui.SetTooltip("The entry's text exactly as the item menu shows it (upper or lower case doesn't matter).");
-            ImGui.SameLine();
-            var yes = config.CustomPressesYes;
-            if (ImGui.Checkbox("Press Yes", ref yes))
-            {
-                config.CustomPressesYes = yes;
-                config.Save();
-            }
-            if (ImGui.IsItemHovered()) ImGui.SetTooltip("Answers Yes for you when the entry asks a yes/no question. When off, you answer each one yourself.");
         }
 
         if (config.Action == BulkActionKind.Trade)
@@ -374,7 +430,8 @@ public sealed class MainWindow : Window
                 bool clicked;
                 using (ImRaii.Disabled(!available && place == Places.Retainer))
                 using (ImRaii.PushStyle(ImGuiStyleVar.Alpha, ImGui.GetStyle().Alpha * 0.5f, !available && place != Places.Retainer))
-                using (ImRaii.PushColor(ImGuiCol.Button, Palette.Pressed, on).Push(ImGuiCol.Text, Palette.Muted, !on))
+                using (Lit(on))
+                using (ImRaii.PushColor(ImGuiCol.Text, Palette.Muted, !on))
                     clicked = ImGui.Button($"{label}##place");
                 if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled)) ImGui.SetTooltip(PlaceTooltip(place, available));
                 if (!clicked) continue;
@@ -385,7 +442,7 @@ public sealed class MainWindow : Window
 
         ImGui.SameLine();
         bool openCategories;
-        using (ImRaii.PushColor(ImGuiCol.Button, Palette.Pressed, shownTypes.Count > 0))
+        using (Lit(shownTypes.Count > 0))
             openCategories = ImGui.Button(categoriesLabel);
         if (openCategories)
         {
@@ -541,10 +598,10 @@ public sealed class MainWindow : Window
         var tooltip = type == null ? "Show every item type."
             : on ? $"Stop showing {name} in the list." : $"Show {name} in the list. Tick more types to show them too.";
         var box = on;
-        var clicked = ImGui.Checkbox($"##popCat{id}", ref box);
+        var clicked = Check($"##popCat{id}", ref box);
         if (ImGui.IsItemHovered()) ImGui.SetTooltip(tooltip);
         ImGui.SameLine();
-        clicked |= ImGui.Selectable($"{name}##popName{id}", on, ImGuiSelectableFlags.DontClosePopups);
+        clicked |= ImGui.Selectable($"{name}##popName{id}", false, ImGuiSelectableFlags.DontClosePopups);
         if (ImGui.IsItemHovered()) ImGui.SetTooltip(tooltip);
         if (clicked)
         {
@@ -578,14 +635,11 @@ public sealed class MainWindow : Window
         // The Run button: the action and the count, tinted red for Discard.
         var kind = config.Action;
         var count = selection.Count;
-        var color = kind == BulkActionKind.Discard ? Palette.Danger : Palette.Accent;
-        var entry = config.CustomEntry.Trim();
         // A verb for each action, so the button reads as a sentence ("Extract materia from 3 items").
         var what = kind switch
         {
             BulkActionKind.ExtractMateria => "Extract materia from",
             BulkActionKind.AetherialReduction => "Reduce",
-            BulkActionKind.MenuEntry => entry.Length > 0 ? $"Run “{entry}” on" : "Run on",
             BulkActionKind.EntrustToRetainer => "Entrust",
             BulkActionKind.RetrieveFromRetainer => "Retrieve",
             BulkActionKind.PlaceInSaddlebag => "Add",
@@ -651,11 +705,7 @@ public sealed class MainWindow : Window
 
         RightAlign(runWidth);
         using (ImRaii.Disabled(blocked != null))
-        using (ImRaii.PushColor(ImGuiCol.Button, Palette.Tint(color))
-            .Push(ImGuiCol.ButtonHovered, Palette.Tint(color, 0.26f))
-            .Push(ImGuiCol.ButtonActive, Palette.Tint(color, 0.34f))
-            .Push(ImGuiCol.Text, color)
-            .Push(ImGuiCol.Border, Palette.Tint(color, 0.5f)))
+        using (MainButton(kind == BulkActionKind.Discard))
         {
             if (ImGui.Button(label))
             {
@@ -799,26 +849,26 @@ public sealed class MainWindow : Window
 
         ImGui.TextColored(Palette.Muted, "Runs");
         var protect = config.ProtectGearSets;
-        if (ImGui.Checkbox("Skip gear-set items", ref protect))
+        if (Check("Skip gear-set items", ref protect))
         {
             config.ProtectGearSets = protect;
             config.Save();
         }
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Items saved in one of your gear sets are never desynthesized, discarded, reduced, traded or returned to your bags.");
 
-        ImGui.SetNextItemWidth(160);
+        ImGui.SetNextItemWidth(ImGui.CalcTextSize("0.0 s").X + ImGui.GetStyle().FramePadding.X * 4);
         var delay = config.PauseFor(config.Action);
-        if (ImGui.SliderFloat($"Pause after each item ({BulkActions.Title(config.Action)})###pause", ref delay, 0f, 3f, "%.1f s"))
+        if (ImGui.DragFloat($"Pause after each item ({BulkActions.Title(config.Action)})###pause", ref delay, 0.02f, 0f, 3f, "%.1f s", ImGuiSliderFlags.AlwaysClamp))
         {
             config.Pauses[config.Action] = delay;
             config.Save();
         }
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Each action keeps its own pause. Discard needs none; desynthesis and reduction wait for their animations anyway.");
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Drag left or right to change it, or double-click to type. Each action keeps its own pause. Discard needs none; desynthesis and reduction wait for their animations anyway.");
 
         ImGui.Spacing();
         ImGui.TextColored(Palette.Muted, "List");
         var group = config.GroupByType;
-        if (ImGui.Checkbox("Group by type", ref group))
+        if (Check("Group by type", ref group))
         {
             config.GroupByType = group;
             config.Save();
@@ -826,7 +876,7 @@ public sealed class MainWindow : Window
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Groups the list by the game's item types (Head, Lumber, Ingredient…). Right-click a type to expand or collapse them all.");
 
         var rarity = config.ColorByRarity;
-        if (ImGui.Checkbox("Color names by rarity", ref rarity))
+        if (Check("Color names by rarity", ref rarity))
         {
             config.ColorByRarity = rarity;
             config.Save();
@@ -836,7 +886,7 @@ public sealed class MainWindow : Window
         ImGui.Spacing();
         ImGui.TextColored(Palette.Muted, "Window");
         var openOnAdd = config.OpenOnAdd;
-        if (ImGui.Checkbox("Open when I add an item", ref openOnAdd))
+        if (Check("Open when I add an item", ref openOnAdd))
         {
             config.OpenOnAdd = openOnAdd;
             config.Save();
@@ -851,7 +901,7 @@ public sealed class MainWindow : Window
         if (!showMenuNames) return;
         ImGui.Spacing();
         ImGui.TextColored(Palette.Muted, "Menu entry names (if your game isn't in English)");
-        foreach (var kind in BulkActions.Groups.SelectMany(g => g.Kinds).Where(k => k is not (BulkActionKind.MenuEntry or BulkActionKind.Trade))) // neither uses one
+        foreach (var kind in BulkActions.Groups.SelectMany(g => g.Kinds).Where(k => k != BulkActionKind.Trade)) // it uses none
         {
             var text = config.MenuLabels.TryGetValue(kind, out var t) ? t : string.Empty;
             ImGui.SetNextItemWidth(160);
@@ -895,7 +945,7 @@ public sealed class MainWindow : Window
                     if (ImGui.Selectable(title, by == condition)) by = condition;
         }
         ImGui.SameLine();
-        ImGui.Checkbox($"High to low##sortDesc{what}", ref descending);
+        Check($"High to low##sortDesc{what}", ref descending);
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("When off, sorts low to high (A to Z, lowest first).");
         ImGui.SameLine();
         var pressed = ImGui.Button($"Sort {what.ToLowerInvariant()}##sortGo{what}");
@@ -939,7 +989,7 @@ public sealed class MainWindow : Window
             foreach (var k in picked)
                 ImGui.TextUnformatted(Bags.Name(k) + (quantities.TryGetValue(k, out var q) && q > 1 ? $" ×{q}" : ""));
         }
-        using (ImRaii.PushColor(ImGuiCol.Button, Palette.Tint(Palette.Danger)).Push(ImGuiCol.Text, Palette.Danger))
+        using (MainButton(true))
         {
             if (ImGui.Button("Discard them", new Vector2(140, 0)))
             {
@@ -993,7 +1043,7 @@ public sealed class MainWindow : Window
         }
         ImGui.TextColored(Palette.Warning, "Each trade is completed for you, whatever the other player offers, even nothing.");
         ImGui.TextColored(Palette.Muted, "This can't be undone. The run stops if a trade is canceled or a request isn't accepted.");
-        using (ImRaii.PushColor(ImGuiCol.Button, Palette.Tint(Palette.Accent)).Push(ImGuiCol.Text, Palette.Accent))
+        using (MainButton(false))
         {
             if (ImGui.Button("Trade", new Vector2(140, 0)))
             {
@@ -1012,7 +1062,7 @@ public sealed class MainWindow : Window
         using var popup = ImRaii.Popup(FiltersPopup);
         if (!popup) return;
         var applicable = config.OnlyApplicable;
-        if (ImGui.Checkbox("Only what the action works on", ref applicable))
+        if (Check("Only what the action works on", ref applicable))
         {
             config.OnlyApplicable = applicable;
             config.Save();
@@ -1080,7 +1130,7 @@ public sealed class MainWindow : Window
         }
         var protect = Protect;
 
-        const ImGuiTableFlags flags = ImGuiTableFlags.ScrollY | ImGuiTableFlags.BordersOuterH | ImGuiTableFlags.SizingFixedFit;
+        const ImGuiTableFlags flags = ImGuiTableFlags.ScrollY | ImGuiTableFlags.BordersInnerH | ImGuiTableFlags.SizingFixedFit;
         using var table = ImRaii.Table("##items", 5, flags, new Vector2(-1, -footerHeight));
         if (!table) return;
         ImGui.TableSetupScrollFreeze(0, 1);
@@ -1141,9 +1191,9 @@ public sealed class MainWindow : Window
     private string EmptyListText()
     {
         var from = BulkActions.From(config.Action);
-        if (config.Action != BulkActionKind.MenuEntry && from == Storage.Retainer && retainer == null)
+        if (from == Storage.Retainer && retainer == null)
             return "Talk to a retainer at a summoning bell to see its items here.";
-        if (config.Action != BulkActionKind.MenuEntry && from == Storage.Saddlebag && !saddlebagOpen)
+        if (from == Storage.Saddlebag && !saddlebagOpen)
             return "Open your saddlebag to see its items here.";
         var source = SourcePlace(config.Action);
         if (source != 0 && (config.ShownPlaces & source) == 0)
@@ -1191,12 +1241,11 @@ public sealed class MainWindow : Window
     {
         var pickable = set.Where(i => Pickable(i, protect)).ToList();
         var picked = pickable.Count(i => selection.Contains(i.Key));
-        // CheckboxFlags draws the half-ticked look when only some of the bits are set.
-        var bits = picked == 0 ? 0 : picked == pickable.Count ? 3 : 1;
+        var all = picked > 0 && picked == pickable.Count;
         using var disabled = ImRaii.Disabled(runner.Running || pickable.Count == 0);
-        if (!ImGui.CheckboxFlags(id, ref bits, 3)) return false;
+        if (!Check(id, ref all, mixed: picked > 0 && !all)) return false;
         // Ticking adds every pickable item; clearing removes the whole set.
-        if (bits == 3) foreach (var i in pickable) selection.Add(i.Key);
+        if (all) foreach (var i in pickable) selection.Add(i.Key);
         else foreach (var i in set.Where(i => !trade.Contains(i.Key))) selection.Remove(i.Key);
         return true;
     }
@@ -1214,10 +1263,6 @@ public sealed class MainWindow : Window
     {
         var open = !config.ClosedCategories.Contains(id);
         ImGui.TableNextRow(ImGuiTableRowFlags.None, ImGui.GetFrameHeight() + 4);
-
-        // A faint band marks each type off from its items (the table's own clipping per column would cut
-        // a hand-drawn line across the row short).
-        ImGui.TableSetBgColor(ImGuiTableBgTarget.RowBg0, ImGui.GetColorU32(Palette.Band));
 
         // The whole row folds the type; the box drawn after it takes its own clicks.
         ImGui.TableSetColumnIndex(1);
@@ -1276,7 +1321,7 @@ public sealed class MainWindow : Window
         // A click anywhere on the row ticks it too. The box comes first, so a click on it is the box's alone.
         using (ImRaii.Disabled(runner.Running || (inTrade && picked) || (!Pickable(i, protect) && !picked)))
         {
-            if (ImGui.Checkbox($"##pick{(int)i.Container}_{i.Slot}", ref picked)) selection.Toggle(i.Key);
+            if (Check($"##pick{(int)i.Container}_{i.Slot}", ref picked)) selection.Toggle(i.Key);
 
             ImGui.TableNextColumn();
             // The row's text starts a frame's padding down (level with the box); the clickable area starts
@@ -1368,7 +1413,7 @@ public sealed class MainWindow : Window
         Vector2 pos, size;
         bool appearing;
         using (ImRaii.PushColor(ImGuiCol.PopupBg, Palette.Raised)
-                   .Push(ImGuiCol.Border, rarity is { } r ? r with { W = 0.55f } : Palette.ButtonBorder))
+                   .Push(ImGuiCol.Border, rarity is { } r ? r with { W = 0.55f } : Palette.ControlBorder))
         using (ImRaii.PushStyle(ImGuiStyleVar.PopupBorderSize, 1f).Push(ImGuiStyleVar.WindowPadding, new Vector2(12, 10)))
         using (ImRaii.Tooltip())
         {
@@ -1528,7 +1573,7 @@ public sealed class MainWindow : Window
     {
         var tags = new List<(string, Vector4)>();
         var kind = config.Action;
-        if (kind != BulkActionKind.MenuEntry && !BulkActions.AppliesTo(kind, i))
+        if (!BulkActions.AppliesTo(kind, i))
             tags.Add(($"{BulkActions.Title(kind)} won't work on it", Palette.Danger));
         if (i.Info.CanDesynth) tags.Add(("Can be desynthesized", Palette.Success));
         if (i.Info.CanReduce) tags.Add(("Can be reduced", Palette.Success));
