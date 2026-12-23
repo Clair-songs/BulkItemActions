@@ -861,7 +861,7 @@ public sealed class MainWindow : Window
             config.ProtectGearSets = protect;
             config.Save();
         }
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Items saved in one of your gear sets are never desynthesized, discarded, reduced, traded or returned to your bags.");
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("When on, items saved in one of your gear sets are never desynthesized, discarded, reduced, traded or returned to your bags.");
 
         ImGui.SetNextItemWidth(ImGui.CalcTextSize("0.0 s").X + ImGui.GetStyle().FramePadding.X * 4);
         var delay = config.PauseFor(config.Action);
