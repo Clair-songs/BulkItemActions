@@ -2,7 +2,7 @@ namespace BulkItemActions;
 
 /// <summary>
 /// What a run does to each selected item. The settings store it as a number, so new actions go at the
-/// end (the order in the window is <see cref="BulkActions.All"/>).
+/// end (the order in the window is <see cref="BulkActions.Groups"/>).
 /// </summary>
 public enum BulkActionKind
 {
@@ -31,14 +31,18 @@ public enum BulkActionKind
 /// <summary>The actions' names, menu texts, and which items each one works on.</summary>
 public static class BulkActions
 {
-    public static readonly BulkActionKind[] All =
-    {
-        BulkActionKind.Desynthesize, BulkActionKind.Discard, BulkActionKind.ExtractMateria,
-        BulkActionKind.AetherialReduction, BulkActionKind.PlaceInArmoury, BulkActionKind.ReturnToBags,
-        BulkActionKind.EntrustToRetainer, BulkActionKind.RetrieveFromRetainer,
-        BulkActionKind.PlaceInSaddlebag, BulkActionKind.RemoveFromSaddlebag, BulkActionKind.Trade,
-        BulkActionKind.MenuEntry,
-    };
+    /// <summary>Every action, in the order and under the headings the action menu shows them.</summary>
+    public static readonly (string Heading, BulkActionKind[] Kinds)[] Groups =
+    [
+        ("Use up", [BulkActionKind.Desynthesize, BulkActionKind.AetherialReduction, BulkActionKind.Discard]),
+        ("Move",
+        [
+            BulkActionKind.PlaceInArmoury, BulkActionKind.ReturnToBags,
+            BulkActionKind.PlaceInSaddlebag, BulkActionKind.RemoveFromSaddlebag,
+            BulkActionKind.EntrustToRetainer, BulkActionKind.RetrieveFromRetainer,
+        ]),
+        ("Other", [BulkActionKind.ExtractMateria, BulkActionKind.Trade, BulkActionKind.MenuEntry]),
+    ];
 
     /// <summary>The action's name in the window (the English menu entry's text, for the built-in ones).</summary>
     public static string Title(BulkActionKind kind) =>

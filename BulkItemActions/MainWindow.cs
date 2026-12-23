@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Game;
 using Dalamud.Interface;
 using Dalamud.Interface.Components;
 using Dalamud.Interface.Textures;
@@ -233,14 +234,18 @@ public sealed class MainWindow : Window
     {
         using var disabled = ImRaii.Disabled(runner.Running);
         ImGui.SetNextItemWidth(200);
-        using (var combo = ImRaii.Combo("##action", BulkActions.Title(config.Action)))
+        using (var combo = ImRaii.Combo("##action", BulkActions.Title(config.Action), ImGuiComboFlags.HeightLargest))
         {
             if (combo)
             {
-                foreach (var kind in BulkActions.All)
+                foreach (var (heading, kinds) in BulkActions.Groups)
                 {
-                    if (ImGui.Selectable(BulkActions.Title(kind), config.Action == kind))
+                    if (heading != BulkActions.Groups[0].Heading) ImGui.Spacing();
+                    ImGui.TextColored(Palette.Muted, heading);
+                    using var indent = ImRaii.PushIndent(8f);
+                    foreach (var kind in kinds)
                     {
+                        if (!ImGui.Selectable(BulkActions.Title(kind), config.Action == kind)) continue;
                         config.Action = kind;
                         // A move takes items from one place only: show it, or the list would be empty.
                         config.ShownPlaces |= SourcePlace(kind);
@@ -250,6 +255,19 @@ public sealed class MainWindow : Window
             }
         }
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("What to do with the selected items.");
+
+        // Only for the actions it changes.
+        if (BulkActions.OneAtATime(config.Action))
+        {
+            ImGui.SameLine();
+            var whole = config.WholeStacks;
+            if (ImGui.Checkbox("Whole stacks", ref whole))
+            {
+                config.WholeStacks = whole;
+                config.Save();
+            }
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip("Desynthesis and reduction use one item at a time. When on, the run repeats until the whole stack is gone.");
+        }
 
         if (config.Action == BulkActionKind.MenuEntry)
         {
@@ -383,12 +401,13 @@ public sealed class MainWindow : Window
         DrawCategoriesPopup(beforeTypes);
 
         ImGui.SameLine();
-        var filtersOn = (config.OnlyApplicable ? 1 : 0) + (config.MinItemLevel > 0 || config.MaxItemLevel > 0 ? 1 : 0) + (config.GroupByType ? 0 : 1);
-        using (ImRaii.PushColor(ImGuiCol.Text, Palette.Accent, filtersOn > 0))
+        // Lit only when a filter isn't at its default ("only what the action works on" is on by default).
+        var filtersChanged = !config.OnlyApplicable || config.MinItemLevel > 0 || config.MaxItemLevel > 0;
+        using (ImRaii.PushColor(ImGuiCol.Text, Palette.Accent, filtersChanged))
         {
             if (ImGuiComponents.IconButton(FontAwesomeIcon.Filter)) ImGui.OpenPopup(FiltersPopup);
         }
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip(filtersOn > 0 ? $"Filters ({filtersOn} on)" : "Filters");
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip(filtersChanged ? "Filters (changed)" : "Filters");
         DrawFiltersPopup();
     }
 
@@ -770,19 +789,15 @@ public sealed class MainWindow : Window
         errorSelectionCount = selection.Count;
     }
 
+    /// <summary>Whether the Options popup shows the menu entry names (set as it opens).</summary>
+    private bool showMenuNames;
+
     private void DrawOptionsPopup()
     {
         using var popup = ImRaii.Popup(OptionsPopup);
         if (!popup) return;
 
-        var whole = config.WholeStacks;
-        if (ImGui.Checkbox("Whole stacks", ref whole))
-        {
-            config.WholeStacks = whole;
-            config.Save();
-        }
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Desynthesis and reduction use one item at a time. When on, the run repeats until the whole stack is gone.");
-
+        ImGui.TextColored(Palette.Muted, "Runs");
         var protect = config.ProtectGearSets;
         if (ImGui.Checkbox("Skip gear-set items", ref protect))
         {
@@ -790,21 +805,6 @@ public sealed class MainWindow : Window
             config.Save();
         }
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Items saved in one of your gear sets are never desynthesized, discarded, reduced, traded or returned to your bags.");
-
-        var rarity = config.ColorByRarity;
-        if (ImGui.Checkbox("Color item names by rarity", ref rarity))
-        {
-            config.ColorByRarity = rarity;
-            config.Save();
-        }
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Green, blue, purple (relic) and pink (aetherial), as in the game's tooltips. Common items stay white.");
-
-        var openOnAdd = config.OpenOnAdd;
-        if (ImGui.Checkbox("Open this window when I add an item from the item menu", ref openOnAdd))
-        {
-            config.OpenOnAdd = openOnAdd;
-            config.Save();
-        }
 
         ImGui.SetNextItemWidth(160);
         var delay = config.PauseFor(config.Action);
@@ -815,9 +815,43 @@ public sealed class MainWindow : Window
         }
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Each action keeps its own pause. Discard needs none; desynthesis and reduction wait for their animations anyway.");
 
-        ImGui.Separator();
-        ImGui.TextColored(Palette.Muted, "Menu entry names, if your game isn't in English (leave empty for the English name)");
-        foreach (var kind in BulkActions.All.Where(k => k is not (BulkActionKind.MenuEntry or BulkActionKind.Trade))) // neither uses one
+        ImGui.Spacing();
+        ImGui.TextColored(Palette.Muted, "List");
+        var group = config.GroupByType;
+        if (ImGui.Checkbox("Group by type", ref group))
+        {
+            config.GroupByType = group;
+            config.Save();
+        }
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Groups the list by the game's item types (Head, Lumber, Ingredient…). Right-click a type to expand or collapse them all.");
+
+        var rarity = config.ColorByRarity;
+        if (ImGui.Checkbox("Color names by rarity", ref rarity))
+        {
+            config.ColorByRarity = rarity;
+            config.Save();
+        }
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Green, blue, purple (relic) and pink (aetherial), as in the game's tooltips. Common items stay white.");
+
+        ImGui.Spacing();
+        ImGui.TextColored(Palette.Muted, "Window");
+        var openOnAdd = config.OpenOnAdd;
+        if (ImGui.Checkbox("Open when I add an item", ref openOnAdd))
+        {
+            config.OpenOnAdd = openOnAdd;
+            config.Save();
+        }
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Opens this window when you right-click an item in the game and choose “Add to Bulk Selection”.");
+
+        // Only for a client that isn't in English, or to change names set earlier. Decided as the popup
+        // opens, so emptying the last name doesn't hide the boxes while you're typing in them.
+        if (ImGui.IsWindowAppearing())
+            showMenuNames = Services.ClientState.ClientLanguage != ClientLanguage.English
+                            || config.MenuLabels.Values.Any(l => !string.IsNullOrWhiteSpace(l));
+        if (!showMenuNames) return;
+        ImGui.Spacing();
+        ImGui.TextColored(Palette.Muted, "Menu entry names (if your game isn't in English)");
+        foreach (var kind in BulkActions.Groups.SelectMany(g => g.Kinds).Where(k => k is not (BulkActionKind.MenuEntry or BulkActionKind.Trade))) // neither uses one
         {
             var text = config.MenuLabels.TryGetValue(kind, out var t) ? t : string.Empty;
             ImGui.SetNextItemWidth(160);
@@ -826,6 +860,7 @@ public sealed class MainWindow : Window
                 config.MenuLabels[kind] = text;
                 config.Save();
             }
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip("The entry's text as your game's item menu shows it. Leave empty for the English name.");
         }
     }
 
@@ -983,14 +1018,6 @@ public sealed class MainWindow : Window
             config.Save();
         }
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("For Desynthesize: only items that can be desynthesized, and so on.");
-
-        var group = config.GroupByType;
-        if (ImGui.Checkbox("Group by type", ref group))
-        {
-            config.GroupByType = group;
-            config.Save();
-        }
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Groups the list by the game's item types (Head, Lumber, Ingredient…). Right-click a type to expand or collapse them all.");
 
         // Each box holds a 4-digit number plus its - and + buttons, at any font size.
         var style = ImGui.GetStyle();
