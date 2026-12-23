@@ -3,7 +3,7 @@
     "Author": "Clair-songs",
     "Name": "Bulk Item Actions",
     "InternalName": "BulkItemActions",
-    "AssemblyVersion": "0.1.45.0",
+    "AssemblyVersion": "0.1.46.0",
     "Description": "Testing release: this plugin is new and hasn't been tried much in game yet. Start with a few items, and keep anything you care about out of a Discard or Trade run.\n\nPick items from a list of your bags and armoury chest, grouped by item type (search by name, or by job to find its weapons, filter by item level, or select everything an action works on), or right-click an item and choose \"Add to Bulk Selection\". Hover an item to see its card with its stats, melded materia and vendor price. Then choose what to do with them: Desynthesize, Discard, Extract Materia, Aetherial Reduction, or any entry of the item menu by its name. You can move gear between your bags and armoury chest in bulk. While a retainer or your saddlebag is open, you can also entrust items to it or take them out in bulk; a move only starts if there's room for every item. While a trade with another player is open, you can give that player everything you picked, plus gil: the plugin completes the trade and requests the next one, five items and up to 1,000,000 gil at a time, accepting whatever they offer. The plugin opens each item's menu, picks the entry and answers the game's confirmation for you, one item at a time.\n\nItems saved in a gear set are skipped by default when you desynthesize, discard, reduce, trade or return items to your bags. Discarding and trading ask you once more before they start, and a run stops if you enter combat, change zones or log out. You can also sort your bags and armoury chest from the window. Open it with /bulkitems.",
     "Punchline": "Select many items in your bags and armoury chest, then desynthesize, discard, reduce, trade or extract materia from all of them, or run any item-menu entry on them.",
     "ApplicableVersion": "any",
@@ -32,10 +32,10 @@
     "IsHide": false,
     "IsTestingExclusive": false,
     "DownloadCount": 0,
-    "LastUpdate": 1798014210,
+    "LastUpdate": 1798014449,
     "DownloadLinkInstall": "https://raw.githubusercontent.com/Clair-songs/BulkItemActions/main/plugins/BulkItemActions/latest.zip",
     "DownloadLinkUpdate": "https://raw.githubusercontent.com/Clair-songs/BulkItemActions/main/plugins/BulkItemActions/latest.zip",
     "DownloadLinkTesting": "https://raw.githubusercontent.com/Clair-songs/BulkItemActions/main/plugins/BulkItemActions/latest.zip",
-    "Changelog": "Fixed: actions on bag items could stop with \"Couldn't open your bags\" when the bags were closed. The plugin now opens them itself.\nNew: Place in Armoury Chest and Return to Inventory move gear between your bags and armoury chest. Return to Inventory skips gear-set items by default.\nChoosing a move now shows the place it takes items from, and an empty list says why it's empty."
+    "Changelog": "Fixed: moving items (armoury chest, retainer, saddlebag) no longer presses Yes on a yes/no box that opens during the run, such as a party invite. The run waits for you to answer it.\nFixed: Return to Inventory no longer counts gear-set items it will skip toward the free slots it needs.\nNew in 0.1.45: Place in Armoury Chest and Return to Inventory, and the plugin opens your bags itself when they're closed."
   }
 ]
