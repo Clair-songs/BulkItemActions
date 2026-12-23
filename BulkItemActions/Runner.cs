@@ -222,7 +222,7 @@ public sealed class Runner
             var count = page.Count();
             if (count <= free) continue;
             var need = count == 1 ? "1 item needs 1 free slot" : $"{count} items need {count} free slots";
-            return $"Not enough room: {need} under {Bags.PageName(page.Key)} in your armoury chest, which has {free}. " +
+            return $"Not enough room: {need} in the {Bags.PageName(page.Key)} section of your armoury chest, and it has {free}. " +
                    $"Deselect {count - free} or make room first.";
         }
         return null;

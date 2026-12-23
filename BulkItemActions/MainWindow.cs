@@ -62,7 +62,7 @@ internal static class Palette
 public sealed class MainWindow : Window
 {
     private const string DiscardPopup = "Discard these items?##bulkDiscard";
-    private const string TradePopup = "Trade these items?##bulkTrade";
+    private const string TradePopup = "Confirm trade##bulkTrade";
     private const string OptionsPopup = "##bulkOptions";
     private const string SortPopup = "##bulkSort";
     private const string FiltersPopup = "##bulkFilters";
@@ -789,7 +789,7 @@ public sealed class MainWindow : Window
             config.ProtectGearSets = protect;
             config.Save();
         }
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Never desynthesize, discard, reduce, trade or return to your bags an item that's saved in one of your gear sets.");
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Items saved in one of your gear sets are never desynthesized, discarded, reduced, traded or returned to your bags.");
 
         var rarity = config.ColorByRarity;
         if (ImGui.Checkbox("Color item names by rarity", ref rarity))
@@ -1136,7 +1136,7 @@ public sealed class MainWindow : Window
         if (config.Action == BulkActionKind.PlaceInArmoury && !items.Any(i => BulkActions.AppliesTo(config.Action, i)))
             return "There's no gear in your bags to place in the armoury chest.";
         return shownTypes.Count > 0
-            ? "No items of the types ticked in Categories match the search and filters. Tick All there to show every type."
+            ? "No items of the types ticked in Categories match the search and filters. Tick All in there to show every type."
             : "Nothing matches the search and filters.";
     }
 

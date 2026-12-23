@@ -144,7 +144,7 @@ public static unsafe class Bags
         InventoryType.ArmoryLegs => "Legs",
         InventoryType.ArmoryFeets => "Feet",
         InventoryType.ArmoryEar => "Earrings",
-        InventoryType.ArmoryNeck => "Necklace",
+        InventoryType.ArmoryNeck => "Necklaces",
         InventoryType.ArmoryWrist => "Bracelets",
         InventoryType.ArmoryRings => "Rings",
         _ => t.ToString(),
