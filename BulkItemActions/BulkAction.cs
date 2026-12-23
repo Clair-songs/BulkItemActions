@@ -23,8 +23,10 @@ public enum BulkActionKind
     /// <summary>Gives items to the player you have a trade open with, five per trade, completing each trade.</summary>
     Trade,
 
-    // Moves between your bags and armoury chest.
+    /// <summary>Moves gear from your bags to the armoury chest.</summary>
     PlaceInArmoury,
+
+    /// <summary>Moves items to your bags from the armoury chest, the open retainer or your saddlebag.</summary>
     ReturnToBags,
 }
 
@@ -69,6 +71,16 @@ public static class BulkActions
         config.MenuLabels.TryGetValue(kind, out var own) && !string.IsNullOrWhiteSpace(own) ? own.Trim() : EnglishLabel(kind);
 
     /// <summary>
+    /// The action whose menu entry to pick for an item in this container. Return to Inventory is the
+    /// armoury chest's entry; a retainer's and the saddlebag's items have their own for the same move.
+    /// </summary>
+    public static BulkActionKind EntryFor(BulkActionKind kind, FFXIVClientStructs.FFXIV.Client.Game.InventoryType container) =>
+        kind != BulkActionKind.ReturnToBags ? kind
+        : Bags.IsRetainer(container) ? BulkActionKind.RetrieveFromRetainer
+        : Bags.IsSaddlebag(container) ? BulkActionKind.RemoveFromSaddlebag
+        : kind;
+
+    /// <summary>
     /// The menu entries a run accepts, best first. The saddlebag has one for the whole stack ("Add All to
     /// Saddlebag") and one that asks how many; the first is used wherever the menu has it.
     /// </summary>
@@ -100,7 +112,7 @@ public static class BulkActions
     public static bool OneAtATime(BulkActionKind kind) =>
         kind is BulkActionKind.Desynthesize or BulkActionKind.AetherialReduction;
 
-    /// <summary>Does the action move items: between you and a retainer or your saddlebag, or between your bags and armoury chest?</summary>
+    /// <summary>Does the action move items: between you and a retainer or your saddlebag, or between your bags and the other places?</summary>
     public static bool IsMove(BulkActionKind kind) => IsStorageMove(kind) || kind is BulkActionKind.PlaceInArmoury or BulkActionKind.ReturnToBags;
 
     /// <summary>Is it a move to or from a retainer or your saddlebag (whose window has to be open)?</summary>
@@ -114,7 +126,7 @@ public static class BulkActions
         BulkActionKind.RetrieveFromRetainer => Storage.Retainer,
         BulkActionKind.RemoveFromSaddlebag => Storage.Saddlebag,
         BulkActionKind.PlaceInArmoury => Storage.Bags,
-        BulkActionKind.ReturnToBags => Storage.Armoury,
+        BulkActionKind.ReturnToBags => Storage.Stored,
         _ => Storage.Carried,
     };
 

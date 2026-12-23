@@ -116,7 +116,9 @@ public sealed class Runner
     private bool quantitySent;
 
     private BulkActionKind action;
-    private string[] labels = [];
+    /// <summary>Whether a move's run needs the retainer's or saddlebag's window (it goes there, or takes items from there).</summary>
+    private bool usesRetainer;
+    private bool usesSaddlebag;
     private bool pressYes;
     private (ItemKey Picked, ItemKey Now) current;
     private (uint ItemId, bool Hq, int Quantity, ushort Spiritbond) before;
@@ -154,15 +156,15 @@ public sealed class Runner
         var from = BulkActions.From(kind);
         if (BulkActions.IsMove(kind))
         {
-            var to = BulkActions.To(kind);
-            var retainer = Bags.ActiveRetainer();
-            if ((from == Storage.Retainer || to == Storage.Retainer) && retainer == null)
+            if (Uses(kind, Storage.Retainer, picks) && Bags.ActiveRetainer() == null)
                 return "Open a retainer first (talk to one at a summoning bell).";
-            if ((from == Storage.Saddlebag || to == Storage.Saddlebag) && !Bags.SaddlebagOpen)
+            if (Uses(kind, Storage.Saddlebag, picks) && !Bags.SaddlebagOpen)
                 return "Open your saddlebag first.";
         }
 
         var elsewhere = picks.Count(k => !Bags.In(from, k.Container));
+        if (elsewhere > 0 && from == Storage.Stored)
+            return $"{elsewhere} of the selected items {(elsewhere == 1 ? "is" : "are")} already in your bags. Deselect {(elsewhere == 1 ? "it" : "them")} first.";
         if (elsewhere > 0)
         {
             var place = from switch
@@ -179,9 +181,13 @@ public sealed class Runner
         // Gear-set items the run will skip need no room.
         var kept = config.ProtectGearSets && BulkActions.KeepsGearSets(kind) ? Bags.GearSetItems() : [];
         return kind == BulkActionKind.PlaceInArmoury ? ArmouryProblem(picks)
-            : BulkActions.IsMove(kind) ? RoomProblem(kind, kept.Count == 0 ? picks : picks.Where(k => !kept.Contains(k.ItemId)).ToList())
+            : BulkActions.IsMove(kind) ? RoomProblem(kind, kept.Count == 0 ? picks : picks.Where(k => !(Bags.In(Storage.Carried, k.Container) && kept.Contains(k.ItemId))).ToList())
             : null;
     }
+
+    /// <summary>Does a move go to that storage, or take any of these items from it?</summary>
+    private static bool Uses(BulkActionKind kind, Storage storage, List<ItemKey> picks) =>
+        BulkActions.From(kind) == storage || BulkActions.To(kind) == storage || picks.Any(k => Bags.In(storage, k.Container));
 
     /// <summary>For a trade: none open, your side locked in, something that can't be traded, or something in it that isn't selected.</summary>
     private string? TradeProblem(List<ItemKey> picks)
@@ -241,7 +247,7 @@ public sealed class Runner
         foreach (var k in picks)
         {
             // From the armoury chest to your bags, it's already on you.
-            if (to != Storage.Bags && Bags.Info(k.ItemId).Unique && Bags.Holds(to, k.ItemId))
+            if (!(to == Storage.Bags && Bags.IsArmoury(k.Container)) && Bags.Info(k.ItemId).Unique && Bags.Holds(to, k.ItemId))
                 return $"{Bags.Name(k)} is unique, and {holder} already {has} one. Deselect it first.";
         }
         // One free slot per item: the game may add a stack to one it already has there, but a run can't
@@ -260,7 +266,8 @@ public sealed class Runner
         var picks = selection.Ordered();
 
         action = kind;
-        labels = BulkActions.Labels(config, kind);
+        usesRetainer = BulkActions.IsMove(kind) && Uses(kind, Storage.Retainer, picks);
+        usesSaddlebag = BulkActions.IsMove(kind) && Uses(kind, Storage.Saddlebag, picks);
         pressYes = BulkActions.PressesYes(kind);
         queue.Clear();
         notes.Clear();
@@ -293,7 +300,7 @@ public sealed class Runner
         Running = true;
         Go(Step.Next);
         Status = $"Starting {BulkActions.Title(kind)} on {ItemsAndGil(Total, gilLeft)}.";
-        Services.Log.Information($"Bulk run: {BulkActions.Title(kind)} (menu entry \"{string.Join("\" or \"", labels)}\") on {Total} item(s)");
+        Services.Log.Information($"Bulk run: {BulkActions.Title(kind)} on {Total} item(s)");
         return null;
     }
 
@@ -487,6 +494,7 @@ public sealed class Runner
                     break;
                 }
                 if (DateTime.Now - lastClick < ClickGap) break;
+                var labels = BulkActions.Labels(config, BulkActions.EntryFor(action, current.Now.Container));
                 var index = labels.Select(l => entries.FindIndex(e => string.Equals(e, l, StringComparison.OrdinalIgnoreCase)))
                     .FirstOrDefault(n => n >= 0, -1);
                 if (index < 0)
@@ -720,7 +728,7 @@ public sealed class Runner
         }
         current.Now = now;
         var info = Bags.Info(now.ItemId);
-        if (config.ProtectGearSets && BulkActions.KeepsGearSets(action) && Bags.GearSetItems().Contains(now.ItemId))
+        if (config.ProtectGearSets && BulkActions.KeepsGearSets(action) && Bags.In(Storage.Carried, now.Container) && Bags.GearSetItems().Contains(now.ItemId))
         {
             Skip("it's saved in a gear set (turn off “Skip gear-set items” to include it).");
             return;
@@ -876,16 +884,13 @@ public sealed class Runner
     /// </summary>
     private string? MoveWindowGone()
     {
-        if (!BulkActions.IsMove(action)) return null;
-        var from = BulkActions.From(action);
-        var to = BulkActions.To(action);
-        if (from == Storage.Retainer || to == Storage.Retainer)
+        if (usesRetainer)
         {
             var retainer = Bags.ActiveRetainer();
             if (retainer == null) return "The retainer's window closed.";
             if (retainer.Value.Id != retainerId) return "You're talking to another retainer now.";
         }
-        if ((from == Storage.Saddlebag || to == Storage.Saddlebag) && !Bags.SaddlebagOpen) return "Your saddlebag closed.";
+        if (usesSaddlebag && !Bags.SaddlebagOpen) return "Your saddlebag closed.";
         return null;
     }
 

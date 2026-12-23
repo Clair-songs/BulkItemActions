@@ -54,6 +54,8 @@ public enum Storage
     Armoury,
     Retainer,
     Saddlebag,
+    /// <summary>Anywhere but your bags: the armoury chest, the open retainer or your saddlebag.</summary>
+    Stored,
 }
 
 /// <summary>An item in your bags, armoury chest, or an open retainer or saddlebag, as the list shows it.</summary>
@@ -103,6 +105,7 @@ public static unsafe class Bags
         Storage.Saddlebag => IsSaddlebag(t),
         Storage.Bags => IsBag(t),
         Storage.Armoury => IsArmoury(t),
+        Storage.Stored => IsArmoury(t) || IsRetainer(t) || IsSaddlebag(t),
         _ => IsBag(t) || IsArmoury(t),
     };
 

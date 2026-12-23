@@ -324,7 +324,7 @@ public sealed class MainWindow : Window
                     {
                         if (!ImGui.Selectable(BulkActions.Title(kind), config.Action == kind)) continue;
                         config.Action = kind;
-                        // A move takes items from one place only: show it, or the list would be empty.
+                        // A move takes items only from certain places: show them, or the list would be empty.
                         config.ShownPlaces |= SourcePlace(kind);
                         config.Save();
                     }
@@ -1174,13 +1174,14 @@ public sealed class MainWindow : Window
     private static Places PlaceOf(FFXIVClientStructs.FFXIV.Client.Game.InventoryType t) =>
         Bags.IsBag(t) ? Places.Bags : Bags.IsArmoury(t) ? Places.Armoury : Bags.IsRetainer(t) ? Places.Retainer : Places.Saddlebag;
 
-    /// <summary>The one place a move takes items from (none for the other actions, nor for a move from anywhere on you).</summary>
+    /// <summary>The place or places a move takes items from (none for the other actions, nor for a move from anywhere on you).</summary>
     private static Places SourcePlace(BulkActionKind kind) => BulkActions.From(kind) switch
     {
         Storage.Bags => Places.Bags,
         Storage.Armoury => Places.Armoury,
         Storage.Retainer => Places.Retainer,
         Storage.Saddlebag => Places.Saddlebag,
+        Storage.Stored => Places.Armoury | Places.Retainer | Places.Saddlebag,
         _ => 0,
     };
 
@@ -1203,7 +1204,8 @@ public sealed class MainWindow : Window
                 Places.Bags => "Bags",
                 Places.Armoury => "Armoury",
                 Places.Retainer => retainer?.Name ?? "Retainer",
-                _ => "Saddlebag",
+                Places.Saddlebag => "Saddlebag",
+                _ => "Armoury, Retainer or Saddlebag",
             };
             return $"{BulkActions.Title(config.Action)} takes items from a place that's switched off. Switch on {place} above.";
         }
@@ -1212,6 +1214,8 @@ public sealed class MainWindow : Window
         if (items.Count == 0) return "Your bags and armoury chest are empty.";
         if (config.Action == BulkActionKind.PlaceInArmoury && !items.Any(i => BulkActions.AppliesTo(config.Action, i)))
             return "There's no gear in your bags to place in the armoury chest.";
+        if (config.Action == BulkActionKind.ReturnToBags && !items.Any(i => BulkActions.AppliesTo(config.Action, i)))
+            return "Nothing to return yet. Open your saddlebag or talk to a retainer to return items from there.";
         return shownTypes.Count > 0
             ? "No items of the types ticked in Categories match the search and filters. Tick All in there to show every type."
             : "Nothing matches the search and filters.";
@@ -1252,7 +1256,7 @@ public sealed class MainWindow : Window
 
     /// <summary>Can the item be ticked (not kept back as a gear-set item, nor, for a trade, one that can't be traded)?</summary>
     private bool Pickable(BagItem i, bool protect) =>
-        !(protect && i.InGearSet) && !(config.Action == BulkActionKind.Trade && !i.Tradable);
+        !(protect && i.InGearSet && Bags.In(Storage.Carried, i.Container)) && !(config.Action == BulkActionKind.Trade && !i.Tradable);
 
     /// <summary>
     /// An item type's header row: a box that ticks (or clears) every item of the type,
