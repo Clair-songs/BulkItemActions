@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Dalamud.Game.ClientState.Conditions;
-using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 
 namespace BulkItemActions;
 
@@ -79,7 +78,9 @@ public sealed class Runner
     private DateTime stepStart;
     private DateTime waitUntil;
     private DateTime lastClick;
+    /// <summary>For the current item: we've asked the game to open its window, and then sent the command that opens it.</summary>
     private bool shownWindow;
+    private bool sentCommand;
     /// <summary>
     /// Discard goes straight to the game's discard (its "Discard?" box) without the item menu. Turned off
     /// for the rest of the session if that ever fails to ask, and the menu is used instead.
@@ -403,13 +404,21 @@ public sealed class Runner
                     Stop(Bags.IsRetainer(current.Now.Container) ? "The retainer's window closed." : "Your saddlebag closed.");
                     break;
                 }
+                var bags = Bags.IsBag(current.Now.Container);
                 if (!shownWindow)
                 {
                     shownWindow = true;
-                    GameUi.ShowAgent(Bags.IsBag(current.Now.Container) ? AgentId.Inventory : AgentId.ArmouryBoard);
+                    if (bags) GameUi.OpenBags();
+                    else GameUi.OpenArmoury();
+                }
+                // Still shut after 2 seconds: the game's own command, once.
+                else if (!sentCommand && InStep > TimeSpan.FromSeconds(2))
+                {
+                    sentCommand = true;
+                    GameUi.SendCommand(bags ? "/inventory" : "/armourychest");
                 }
                 if (InStep > TimeSpan.FromSeconds(5))
-                    Stop(Bags.IsBag(current.Now.Container) ? "Couldn't open your bags: open them and start again." : "Couldn't open the armoury chest: open it and start again.");
+                    Stop(bags ? "Couldn't open your bags: open them and start again." : "Couldn't open the armoury chest: open it and start again.");
                 break;
             }
 
@@ -443,6 +452,7 @@ public sealed class Runner
                 if (owner == 0 && NeedsWindow)
                 {
                     shownWindow = false;
+                    sentCommand = false;
                     Go(Step.OpenWindow);
                     break;
                 }
@@ -721,6 +731,7 @@ public sealed class Runner
             return;
         }
         shownWindow = false;
+        sentCommand = false;
         Go(!NeedsWindow || OwnerWindow() != 0 ? Step.WaitFree : Step.OpenWindow);
     }
 

@@ -209,13 +209,22 @@ public static unsafe class GameUi
         return false;
     }
 
-    /// <summary>Opens a game window through its agent (the bags, the armoury chest).</summary>
-    public static void ShowAgent(AgentId id)
+    /// <summary>
+    /// Opens your bags, in whichever layout you use. (Not through the Inventory agent: that one only keeps
+    /// item menus, and showing it opens no window.)
+    /// </summary>
+    public static void OpenBags()
+    {
+        var ui = UIModule.Instance();
+        if (ui != null) ui->OpenInventory(0);
+    }
+
+    /// <summary>Opens the armoury chest (call only when its window is shut: its agent can be "active" with the window closed).</summary>
+    public static void OpenArmoury()
     {
         var module = AgentModule.Instance();
         if (module == null) return;
-        var agent = module->GetAgentByInternalId(id);
-        // Show() only when the caller found its window shut: an agent can be "active" with its window closed.
+        var agent = module->GetAgentByInternalId(AgentId.ArmouryBoard);
         if (agent != null) agent->Show();
     }
 
