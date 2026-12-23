@@ -112,7 +112,7 @@ public static class BulkActions
     public static bool OneAtATime(BulkActionKind kind) =>
         kind is BulkActionKind.Desynthesize or BulkActionKind.AetherialReduction;
 
-    /// <summary>Does the action move items: between you and a retainer or your saddlebag, or between your bags and the other places?</summary>
+    /// <summary>Does the action move items from one place to another (and nothing more)?</summary>
     public static bool IsMove(BulkActionKind kind) => IsStorageMove(kind) || kind is BulkActionKind.PlaceInArmoury or BulkActionKind.ReturnToBags;
 
     /// <summary>Is it a move to or from a retainer or your saddlebag (whose window has to be open)?</summary>

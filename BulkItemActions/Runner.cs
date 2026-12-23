@@ -181,7 +181,7 @@ public sealed class Runner
         // Gear-set items the run will skip need no room.
         var kept = config.ProtectGearSets && BulkActions.KeepsGearSets(kind) ? Bags.GearSetItems() : [];
         return kind == BulkActionKind.PlaceInArmoury ? ArmouryProblem(picks)
-            : BulkActions.IsMove(kind) ? RoomProblem(kind, kept.Count == 0 ? picks : picks.Where(k => !(Bags.In(Storage.Carried, k.Container) && kept.Contains(k.ItemId))).ToList())
+            : BulkActions.IsMove(kind) ? RoomProblem(kind, kept.Count == 0 ? picks : picks.Where(k => !Bags.InGearSet(k, kept)).ToList())
             : null;
     }
 
@@ -247,8 +247,12 @@ public sealed class Runner
         foreach (var k in picks)
         {
             // From the armoury chest to your bags, it's already on you.
-            if (!(to == Storage.Bags && Bags.IsArmoury(k.Container)) && Bags.Info(k.ItemId).Unique && Bags.Holds(to, k.ItemId))
+            if (!Bags.Info(k.ItemId).Unique || (to == Storage.Bags && Bags.IsArmoury(k.Container))) continue;
+            if (Bags.Holds(to, k.ItemId))
                 return $"{Bags.Name(k)} is unique, and {holder} already {has} one. Deselect it first.";
+            // One with the retainer and one in your saddlebag: only one of them can come to you.
+            if (picks.Count(p => p.ItemId == k.ItemId) > 1)
+                return $"{Bags.Name(k)} is unique, and you've selected more than one. Deselect all but one first.";
         }
         // One free slot per item: the game may add a stack to one it already has there, but a run can't
         // be sure of it beforehand, so it counts on none.
@@ -728,7 +732,7 @@ public sealed class Runner
         }
         current.Now = now;
         var info = Bags.Info(now.ItemId);
-        if (config.ProtectGearSets && BulkActions.KeepsGearSets(action) && Bags.In(Storage.Carried, now.Container) && Bags.GearSetItems().Contains(now.ItemId))
+        if (config.ProtectGearSets && BulkActions.KeepsGearSets(action) && Bags.InGearSet(now, Bags.GearSetItems()))
         {
             Skip("it's saved in a gear set (turn off “Skip gear-set items” to include it).");
             return;

@@ -256,6 +256,13 @@ public sealed class MainWindow : Window
     private static IDisposable Lit(bool on) =>
         ImRaii.PushColor(ImGuiCol.Button, Palette.On, on).Push(ImGuiCol.ButtonHovered, Palette.OnHover, on);
 
+    /// <summary>One entry of a drop-down; the chosen one is blue, and stays blue under the mouse.</summary>
+    private static bool Choice(string label, bool chosen)
+    {
+        using var hover = ImRaii.PushColor(ImGuiCol.HeaderHovered, Palette.OnHover, chosen);
+        return ImGui.Selectable(label, chosen);
+    }
+
     /// <summary>
     /// A small checkbox with its label (none after "##"): ImGui's own is as tall as a button. As tall as
     /// one to click, though, so text beside it lines up. Returns whether it was clicked.
@@ -322,7 +329,7 @@ public sealed class MainWindow : Window
                     using var indent = ImRaii.PushIndent(8f);
                     foreach (var kind in kinds)
                     {
-                        if (!ImGui.Selectable(BulkActions.Title(kind), config.Action == kind)) continue;
+                        if (!Choice(BulkActions.Title(kind), config.Action == kind)) continue;
                         config.Action = kind;
                         // A move takes items only from certain places: show them, or the list would be empty.
                         config.ShownPlaces |= SourcePlace(kind);
@@ -942,7 +949,7 @@ public sealed class MainWindow : Window
         {
             if (combo)
                 foreach (var (condition, title) in Sorter.Conditions)
-                    if (ImGui.Selectable(title, by == condition)) by = condition;
+                    if (Choice(title, by == condition)) by = condition;
         }
         ImGui.SameLine();
         Check($"High to low##sortDesc{what}", ref descending);
@@ -1215,7 +1222,9 @@ public sealed class MainWindow : Window
         if (config.Action == BulkActionKind.PlaceInArmoury && !items.Any(i => BulkActions.AppliesTo(config.Action, i)))
             return "There's no gear in your bags to place in the armoury chest.";
         if (config.Action == BulkActionKind.ReturnToBags && !items.Any(i => BulkActions.AppliesTo(config.Action, i)))
-            return "Nothing to return yet. Open your saddlebag or talk to a retainer to return items from there.";
+            return retainer != null || saddlebagOpen
+                ? "There's nothing here to return to your bags."
+                : "Nothing to return yet. Open your saddlebag or talk to a retainer to return items from there.";
         return shownTypes.Count > 0
             ? "No items of the types ticked in Categories match the search and filters. Tick All in there to show every type."
             : "Nothing matches the search and filters.";
@@ -1256,7 +1265,7 @@ public sealed class MainWindow : Window
 
     /// <summary>Can the item be ticked (not kept back as a gear-set item, nor, for a trade, one that can't be traded)?</summary>
     private bool Pickable(BagItem i, bool protect) =>
-        !(protect && i.InGearSet && Bags.In(Storage.Carried, i.Container)) && !(config.Action == BulkActionKind.Trade && !i.Tradable);
+        !(protect && i.InGearSet) && !(config.Action == BulkActionKind.Trade && !i.Tradable);
 
     /// <summary>
     /// An item type's header row: a box that ticks (or clears) every item of the type,

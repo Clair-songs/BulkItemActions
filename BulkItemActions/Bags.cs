@@ -393,9 +393,10 @@ public static unsafe class Bags
                 if (item == null || item->IsEmpty()) continue;
                 var id = item->GetBaseItemId();
                 if (id == 0) continue;
+                var key = new ItemKey(t, i, id, item->IsHighQuality());
                 list.Add(new BagItem(
-                    new ItemKey(t, i, id, item->IsHighQuality()), (int)item->GetQuantity(),
-                    item->GetSpiritbondOrCollectability(), Info(id), gearSets.Contains(id), Materia(item), CanTrade(item)));
+                    key, (int)item->GetQuantity(),
+                    item->GetSpiritbondOrCollectability(), Info(id), InGearSet(key, gearSets), Materia(item), CanTrade(item)));
             }
         }
         return list;
@@ -570,6 +571,12 @@ public static unsafe class Bags
         var mgr = InventoryManager.Instance();
         return mgr != null && mgr->TradeLocalState == TradeState.TradeRequestPending;
     }
+
+    /// <summary>
+    /// Is the item one of those saved in a gear set? Only one you carry can be: the same item with a
+    /// retainer or in your saddlebag is a spare copy.
+    /// </summary>
+    public static bool InGearSet(ItemKey key, HashSet<uint> saved) => In(Storage.Carried, key.Container) && saved.Contains(key.ItemId);
 
     /// <summary>The items saved in any of your gear sets (base item ids).</summary>
     public static HashSet<uint> GearSetItems()

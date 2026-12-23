@@ -6,7 +6,7 @@ namespace BulkItemActions;
 
 /// <summary>
 /// Adds "Add to Bulk Selection" (or "Remove from Bulk Selection") to the item menu of anything in your
-/// bags or armoury chest. It isn't added while a run is in progress, since the run opens those menus itself.
+/// bags, armoury chest, saddlebag or an open retainer. It isn't added while a run is in progress, since the run opens those menus itself.
 /// </summary>
 public sealed class ContextMenuHook : IDisposable
 {
