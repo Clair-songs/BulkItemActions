@@ -25,10 +25,11 @@ public readonly record struct ItemKey(InventoryType Container, int Slot, uint It
 /// <param name="Type">Its own item type's name ("Dark Knight's Arm" for a weapon listed under Main hand).</param>
 /// <param name="TypeOrder">Where that type comes in the game's order (keeps each job's weapons together).</param>
 /// <param name="WeaponJobs">For a weapon or tool: the short names of the jobs that use it (none otherwise).</param>
+/// <param name="ArmouryPage">For gear: the armoury chest page it goes to (null for what doesn't go there, and for soul crystals, which aren't listed).</param>
 public sealed record ItemInfo(
     string Name, uint Icon, uint ItemLevel, bool CanDesynth, bool CanReduce, bool Indisposable,
     bool Untradable, bool Unique, bool Collectable, uint CategoryId, string Category, int CategoryOrder,
-    byte Rarity, string Type, int TypeOrder, string[] WeaponJobs);
+    byte Rarity, string Type, int TypeOrder, string[] WeaponJobs, InventoryType? ArmouryPage);
 
 /// <summary>An item on your side of a trade: the slot it's in (it stays there until the trade is done), and how many are offered.</summary>
 public readonly record struct TradeItem(ItemKey Key, int Quantity);
@@ -45,10 +46,12 @@ public readonly record struct Melded(ushort Id, byte Grade);
 /// <summary>More of the item sheet's facts, for an item's hover card (read only when it's shown).</summary>
 public sealed record ItemDetails(string Description, byte EquipLevel, string Jobs, uint SellPrice, bool OnMarket, byte MateriaSlots);
 
-/// <summary>Where items are kept: on you (bags and armoury chest), with the open retainer, or in your saddlebag.</summary>
+/// <summary>Where items are kept: on you (your bags and armoury chest, or just one of them), with the open retainer, or in your saddlebag.</summary>
 public enum Storage
 {
     Carried,
+    Bags,
+    Armoury,
     Retainer,
     Saddlebag,
 }
@@ -98,6 +101,8 @@ public static unsafe class Bags
     {
         Storage.Retainer => IsRetainer(t),
         Storage.Saddlebag => IsSaddlebag(t),
+        Storage.Bags => IsBag(t),
+        Storage.Armoury => IsArmoury(t),
         _ => IsBag(t) || IsArmoury(t),
     };
 
@@ -125,22 +130,25 @@ public static unsafe class Bags
         if (IsRetainer(t)) return $"{retainerName ?? "Retainer"} · {Position(RetainerPages, t, slot)}";
         if (Array.IndexOf(SaddlebagPages, t) >= 0) return $"Saddlebag · {Position(SaddlebagPages, t, slot)}";
         if (Array.IndexOf(PremiumSaddlebagPages, t) >= 0) return $"Saddlebag+ · {Position(PremiumSaddlebagPages, t, slot)}";
-        return "Armoury · " + t switch
-        {
-            InventoryType.ArmoryMainHand => "Main hand",
-            InventoryType.ArmoryOffHand => "Off-hand",
-            InventoryType.ArmoryHead => "Head",
-            InventoryType.ArmoryBody => "Body",
-            InventoryType.ArmoryHands => "Hands",
-            InventoryType.ArmoryLegs => "Legs",
-            InventoryType.ArmoryFeets => "Feet",
-            InventoryType.ArmoryEar => "Earrings",
-            InventoryType.ArmoryNeck => "Necklace",
-            InventoryType.ArmoryWrist => "Bracelets",
-            InventoryType.ArmoryRings => "Rings",
-            _ => t.ToString(),
-        };
+        return $"Armoury · {PageName(t)}";
     }
+
+    /// <summary>An armoury chest page's name ("Head").</summary>
+    public static string PageName(InventoryType t) => t switch
+    {
+        InventoryType.ArmoryMainHand => "Main hand",
+        InventoryType.ArmoryOffHand => "Off-hand",
+        InventoryType.ArmoryHead => "Head",
+        InventoryType.ArmoryBody => "Body",
+        InventoryType.ArmoryHands => "Hands",
+        InventoryType.ArmoryLegs => "Legs",
+        InventoryType.ArmoryFeets => "Feet",
+        InventoryType.ArmoryEar => "Earrings",
+        InventoryType.ArmoryNeck => "Necklace",
+        InventoryType.ArmoryWrist => "Bracelets",
+        InventoryType.ArmoryRings => "Rings",
+        _ => t.ToString(),
+    };
 
     /// <summary>A slot's number counted across a storage's pages (1 to 175 for a retainer).</summary>
     private static int Position(InventoryType[] pages, InventoryType t, int slot)
@@ -194,16 +202,31 @@ public static unsafe class Bags
             info = new ItemInfo(
                 row.Name.ExtractText(), row.Icon, row.LevelItem.RowId, row.Desynth > 0, row.AetherialReduce > 0,
                 row.IsIndisposable, row.IsUntradable, row.IsUnique, row.IsCollectable,
-                id, category, order, row.Rarity, typeName, typeOrder, jobs);
+                id, category, order, row.Rarity, typeName, typeOrder, jobs, slot is { } s ? ArmouryPage(s) : null);
         }
         else
         {
             info = new ItemInfo($"Item #{itemId}", 0, 0, false, false, false, false, false, false, 0, OtherCategory, int.MaxValue, 1,
-                OtherCategory, int.MaxValue, []);
+                OtherCategory, int.MaxValue, [], null);
         }
         infos[itemId] = info;
         return info;
     }
+
+    /// <summary>The armoury chest page gear goes to, by the slot it's worn in (null if it isn't worn, or is a soul crystal).</summary>
+    private static InventoryType? ArmouryPage(EquipSlotCategory s) =>
+        s.MainHand > 0 ? InventoryType.ArmoryMainHand
+        : s.OffHand > 0 ? InventoryType.ArmoryOffHand
+        : s.Head > 0 ? InventoryType.ArmoryHead
+        : s.Body > 0 ? InventoryType.ArmoryBody
+        : s.Gloves > 0 ? InventoryType.ArmoryHands
+        : s.Legs > 0 ? InventoryType.ArmoryLegs
+        : s.Feet > 0 ? InventoryType.ArmoryFeets
+        : s.Ears > 0 ? InventoryType.ArmoryEar
+        : s.Neck > 0 ? InventoryType.ArmoryNeck
+        : s.Wrists > 0 ? InventoryType.ArmoryWrist
+        : s.FingerL > 0 || s.FingerR > 0 ? InventoryType.ArmoryRings
+        : null;
 
     private static readonly Dictionary<uint, ItemDetails> details = [];
 
@@ -428,8 +451,8 @@ public static unsafe class Bags
 
     /// <summary>
     /// The containers a move into that storage can fill: the retainer's pages; the (free) saddlebag's
-    /// pages, not the paid one's, until it's known which one "Add to Saddlebag" fills; your bags (not the
-    /// armoury chest, which only some items may go to).
+    /// pages, not the paid one's, until it's known which one "Add to Saddlebag" fills; else your bags. (For
+    /// the armoury chest, each item has one page it can go to: see <see cref="ItemInfo.ArmouryPage"/>.)
     /// </summary>
     private static InventoryType[] Destination(Storage to) => to switch
     {
@@ -439,10 +462,13 @@ public static unsafe class Bags
     };
 
     /// <summary>Empty slots a move into that storage can use.</summary>
-    public static int FreeSlots(Storage to)
+    public static int FreeSlots(Storage to) => FreeSlots(Destination(to));
+
+    /// <summary>Empty slots in these containers.</summary>
+    public static int FreeSlots(params InventoryType[] pages)
     {
         var free = 0;
-        foreach (var t in Destination(to))
+        foreach (var t in pages)
         {
             var c = Container(t);
             if (c == null) continue;

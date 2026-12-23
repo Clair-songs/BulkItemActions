@@ -170,12 +170,16 @@ public sealed class Runner
             {
                 Storage.Retainer => "with the retainer",
                 Storage.Saddlebag => "in your saddlebag",
+                Storage.Bags => "in your bags",
+                Storage.Armoury => "in your armoury chest",
                 _ => "in your bags or armoury chest",
             };
             return $"{elsewhere} of the selected items {(elsewhere == 1 ? "isn't" : "aren't")} {place}, and " +
                    $"{BulkActions.Title(kind)} only takes items from there. Deselect {(elsewhere == 1 ? "it" : "them")} first.";
         }
-        return BulkActions.IsMove(kind) ? RoomProblem(kind, picks) : null;
+        return kind == BulkActionKind.PlaceInArmoury ? ArmouryProblem(picks)
+            : BulkActions.IsMove(kind) ? RoomProblem(kind, picks)
+            : null;
     }
 
     /// <summary>For a trade: none open, your side locked in, something that can't be traded, or something in it that isn't selected.</summary>
@@ -203,6 +207,24 @@ public sealed class Runner
         return gil <= 0 ? count : items == 0 ? Amount(gil) : $"{count} and {Amount(gil)}";
     }
 
+    /// <summary>For a move into the armoury chest: something that doesn't go there, or too few free slots on a page (each kind of gear has its own).</summary>
+    private static string? ArmouryProblem(List<ItemKey> picks)
+    {
+        var not = picks.Count(k => Bags.Info(k.ItemId).ArmouryPage == null);
+        if (not > 0)
+            return $"{not} of the selected items can't go in the armoury chest. Deselect {(not == 1 ? "it" : "them")} first.";
+        foreach (var page in picks.GroupBy(k => Bags.Info(k.ItemId).ArmouryPage!.Value))
+        {
+            var free = Bags.FreeSlots(page.Key);
+            var count = page.Count();
+            if (count <= free) continue;
+            var need = count == 1 ? "1 item needs 1 free slot" : $"{count} items need {count} free slots";
+            return $"Not enough room: {need} under {Bags.PageName(page.Key)} in your armoury chest, which has {free}. " +
+                   $"Deselect {count - free} or make room first.";
+        }
+        return null;
+    }
+
     /// <summary>For a move: a unique item that's already where it would go, or too few free slots there.</summary>
     private static string? RoomProblem(BulkActionKind kind, List<ItemKey> picks)
     {
@@ -217,14 +239,15 @@ public sealed class Runner
         };
         foreach (var k in picks)
         {
-            if (Bags.Info(k.ItemId).Unique && Bags.Holds(to, k.ItemId))
+            // From the armoury chest to your bags, it's already on you.
+            if (to != Storage.Bags && Bags.Info(k.ItemId).Unique && Bags.Holds(to, k.ItemId))
                 return $"{Bags.Name(k)} is unique, and {holder} already {has} one. Deselect it first.";
         }
         // One free slot per item: the game may add a stack to one it already has there, but a run can't
         // be sure of it beforehand, so it counts on none.
         var free = Bags.FreeSlots(to);
         if (picks.Count <= free) return null;
-        var where = to == Storage.Carried ? "your bags have" : $"{holder} {has}";
+        var where = to is Storage.Carried or Storage.Bags ? "your bags have" : $"{holder} {has}";
         var need = picks.Count == 1 ? "1 item needs 1 free slot" : $"{picks.Count} items need {picks.Count} free slots";
         return $"Not enough room: {need}, and {where} {free}. Deselect {picks.Count - free} or make room first.";
     }
@@ -687,7 +710,7 @@ public sealed class Runner
         }
         current.Now = now;
         var info = Bags.Info(now.ItemId);
-        if (config.ProtectGearSets && BulkActions.UsesItemUp(action) && Bags.GearSetItems().Contains(now.ItemId))
+        if (config.ProtectGearSets && BulkActions.KeepsGearSets(action) && Bags.GearSetItems().Contains(now.ItemId))
         {
             Skip("it's saved in a gear set (turn off “Skip gear-set items” to include it).");
             return;

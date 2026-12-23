@@ -22,6 +22,10 @@ public enum BulkActionKind
 
     /// <summary>Gives items to the player you have a trade open with, five per trade, completing each trade.</summary>
     Trade,
+
+    // Moves between your bags and armoury chest.
+    PlaceInArmoury,
+    ReturnToBags,
 }
 
 /// <summary>The actions' names, menu texts, and which items each one works on.</summary>
@@ -30,7 +34,8 @@ public static class BulkActions
     public static readonly BulkActionKind[] All =
     {
         BulkActionKind.Desynthesize, BulkActionKind.Discard, BulkActionKind.ExtractMateria,
-        BulkActionKind.AetherialReduction, BulkActionKind.EntrustToRetainer, BulkActionKind.RetrieveFromRetainer,
+        BulkActionKind.AetherialReduction, BulkActionKind.PlaceInArmoury, BulkActionKind.ReturnToBags,
+        BulkActionKind.EntrustToRetainer, BulkActionKind.RetrieveFromRetainer,
         BulkActionKind.PlaceInSaddlebag, BulkActionKind.RemoveFromSaddlebag, BulkActionKind.Trade,
         BulkActionKind.MenuEntry,
     };
@@ -51,6 +56,8 @@ public static class BulkActions
         BulkActionKind.PlaceInSaddlebag => "Add to Saddlebag",
         BulkActionKind.RemoveFromSaddlebag => "Remove from Saddlebag",
         BulkActionKind.Trade => "Trade",
+        BulkActionKind.PlaceInArmoury => "Place in Armoury Chest",
+        BulkActionKind.ReturnToBags => "Return to Inventory",
         _ => string.Empty,
     };
 
@@ -77,10 +84,13 @@ public static class BulkActions
         };
     }
 
-    /// <summary>Does the action use the item up or give it away (so gear-set items are kept back)?</summary>
+    /// <summary>Does the action use the item up or give it away?</summary>
     public static bool UsesItemUp(BulkActionKind kind) =>
         kind is BulkActionKind.Desynthesize or BulkActionKind.Discard or BulkActionKind.AetherialReduction
             or BulkActionKind.Trade;
+
+    /// <summary>Are gear-set items kept back? (Also for taking gear out of the armoury chest, where gear sets keep it.)</summary>
+    public static bool KeepsGearSets(BulkActionKind kind) => UsesItemUp(kind) || kind == BulkActionKind.ReturnToBags;
 
     /// <summary>Does the run press Yes on a yes/no box that follows? (Not in a trade: there, only its own known questions are answered.)</summary>
     public static bool PressesYes(BulkActionKind kind, Configuration config) => kind switch
@@ -94,16 +104,21 @@ public static class BulkActions
     public static bool OneAtATime(BulkActionKind kind) =>
         kind is BulkActionKind.Desynthesize or BulkActionKind.AetherialReduction;
 
-    /// <summary>Does the action move items between you and a retainer or your saddlebag?</summary>
-    public static bool IsMove(BulkActionKind kind) =>
+    /// <summary>Does the action move items: between you and a retainer or your saddlebag, or between your bags and armoury chest?</summary>
+    public static bool IsMove(BulkActionKind kind) => IsStorageMove(kind) || kind is BulkActionKind.PlaceInArmoury or BulkActionKind.ReturnToBags;
+
+    /// <summary>Is it a move to or from a retainer or your saddlebag (whose window has to be open)?</summary>
+    public static bool IsStorageMove(BulkActionKind kind) =>
         kind is BulkActionKind.EntrustToRetainer or BulkActionKind.RetrieveFromRetainer
             or BulkActionKind.PlaceInSaddlebag or BulkActionKind.RemoveFromSaddlebag;
 
-    /// <summary>Where the action's items must be: a retainer's or the saddlebag's for taking out, else on you.</summary>
+    /// <summary>Where the action's items must be: where a move takes them from, else anywhere on you.</summary>
     public static Storage From(BulkActionKind kind) => kind switch
     {
         BulkActionKind.RetrieveFromRetainer => Storage.Retainer,
         BulkActionKind.RemoveFromSaddlebag => Storage.Saddlebag,
+        BulkActionKind.PlaceInArmoury => Storage.Bags,
+        BulkActionKind.ReturnToBags => Storage.Armoury,
         _ => Storage.Carried,
     };
 
@@ -112,6 +127,8 @@ public static class BulkActions
     {
         BulkActionKind.EntrustToRetainer => Storage.Retainer,
         BulkActionKind.PlaceInSaddlebag => Storage.Saddlebag,
+        BulkActionKind.PlaceInArmoury => Storage.Armoury,
+        BulkActionKind.ReturnToBags => Storage.Bags,
         _ => Storage.Carried,
     };
 
@@ -127,6 +144,7 @@ public static class BulkActions
         BulkActionKind.ExtractMateria => item.Spiritbond >= 10000,
         BulkActionKind.AetherialReduction => item.Info.CanReduce,
         BulkActionKind.Trade => item.Tradable,
+        BulkActionKind.PlaceInArmoury => item.Info.ArmouryPage != null,
         _ => true,
     };
 }

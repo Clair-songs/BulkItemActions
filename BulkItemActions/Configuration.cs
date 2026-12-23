@@ -51,7 +51,7 @@ public sealed class Configuration : IPluginConfiguration
     /// <summary>Desynthesis and reduction carry on through the whole stack, not just one item of it.</summary>
     public bool WholeStacks { get; set; } = true;
 
-    /// <summary>Skip items saved in a gear set (for the actions that use the item up).</summary>
+    /// <summary>Skip items saved in a gear set (for the actions in <see cref="BulkActions.KeepsGearSets"/>).</summary>
     public bool ProtectGearSets { get; set; } = true;
 
     /// <summary>The pause after each item, in seconds, for an action with no pause of its own.</summary>

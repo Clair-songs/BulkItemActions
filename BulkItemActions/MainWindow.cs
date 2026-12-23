@@ -278,9 +278,9 @@ public sealed class MainWindow : Window
                 trade.Open is { } t ? $"Trading with {t.Partner}" : "No trade open");
         }
 
-        // What's open for moves: the retainer you're talking to, your saddlebag (or, for a move, neither).
+        // What's open for moves: the retainer you're talking to, your saddlebag (or, for a move that needs one, neither).
         var open = retainer is { } r ? $"Retainer open: {r.Name}" : saddlebagOpen ? "Saddlebag open" : null;
-        if (config.Action != BulkActionKind.Trade && (open != null || BulkActions.IsMove(config.Action)))
+        if (config.Action != BulkActionKind.Trade && (open != null || BulkActions.IsStorageMove(config.Action)))
         {
             ImGui.SameLine();
             ImGui.AlignTextToFramePadding();
@@ -569,6 +569,8 @@ public sealed class MainWindow : Window
             BulkActionKind.RetrieveFromRetainer => "Retrieve",
             BulkActionKind.PlaceInSaddlebag => "Add",
             BulkActionKind.RemoveFromSaddlebag => "Remove",
+            BulkActionKind.PlaceInArmoury => "Place",
+            BulkActionKind.ReturnToBags => "Return",
             _ => BulkActions.Title(kind),
         };
         var retainerName = retainer?.Name ?? "the retainer";
@@ -578,6 +580,8 @@ public sealed class MainWindow : Window
             BulkActionKind.RetrieveFromRetainer => $" from {retainerName}",
             BulkActionKind.PlaceInSaddlebag => " to the saddlebag",
             BulkActionKind.RemoveFromSaddlebag => " from the saddlebag",
+            BulkActionKind.PlaceInArmoury => " in the armoury chest",
+            BulkActionKind.ReturnToBags => " to your bags",
             _ => "",
         };
         var gil = kind == BulkActionKind.Trade ? selection.Gil : 0;
@@ -783,7 +787,7 @@ public sealed class MainWindow : Window
             config.ProtectGearSets = protect;
             config.Save();
         }
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Never desynthesize, discard, reduce or trade an item that's saved in one of your gear sets.");
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Never desynthesize, discard, reduce, trade or return to your bags an item that's saved in one of your gear sets.");
 
         var rarity = config.ColorByRarity;
         if (ImGui.Checkbox("Color item names by rarity", ref rarity))
@@ -1017,7 +1021,7 @@ public sealed class MainWindow : Window
     // The list.
 
     /// <summary>Are gear-set items kept back for the current action?</summary>
-    private bool Protect => config.ProtectGearSets && BulkActions.UsesItemUp(config.Action);
+    private bool Protect => config.ProtectGearSets && BulkActions.KeepsGearSets(config.Action);
 
     private IEnumerable<BagItem> Shown()
     {
