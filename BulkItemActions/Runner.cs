@@ -178,8 +178,10 @@ public sealed class Runner
             return $"{elsewhere} of the selected items {(elsewhere == 1 ? "isn't" : "aren't")} {place}, and " +
                    $"{BulkActions.Title(kind)} only takes items from there. Deselect {(elsewhere == 1 ? "it" : "them")} first.";
         }
+        // Gear-set items the run will skip need no room.
+        var kept = config.ProtectGearSets && BulkActions.KeepsGearSets(kind) ? Bags.GearSetItems() : [];
         return kind == BulkActionKind.PlaceInArmoury ? ArmouryProblem(picks)
-            : BulkActions.IsMove(kind) ? RoomProblem(kind, picks)
+            : BulkActions.IsMove(kind) ? RoomProblem(kind, kept.Count == 0 ? picks : picks.Where(k => !kept.Contains(k.ItemId)).ToList())
             : null;
     }
 
@@ -819,12 +821,11 @@ public sealed class Runner
             Succeed();
             return;
         }
-        // A menu entry's yes/no that you answer yourself ("Press Yes" off): wait for you, however long.
+        // A yes/no that's yours to answer (a menu entry's with "Press Yes" off, or one a move didn't cause): wait for you, however long.
         if (!pressYes && GameUi.IsOpen(Windows.YesNo))
         {
             Status = $"{BulkActions.Title(action)}: {Bags.Name(current.Now)}: answer the game's yes/no box.";
-            // In a trade, the time to answer isn't counted against the item.
-            if (action == BulkActionKind.Trade) stepStart = DateTime.Now;
+            stepStart = DateTime.Now; // the time you take isn't counted against the item
             return;
         }
         // A "how many?" box we didn't fill in, or that stayed open: yours to answer.

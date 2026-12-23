@@ -713,7 +713,7 @@ public sealed class MainWindow : Window
             if (ImGui.InputText("##gil", ref gilText, 16))
             {
                 // Digits only: thousands separators (or anything else typed) are left out.
-                selection.Gil = long.TryParse(string.Concat(gilText.Where(char.IsAsciiDigit)), out var typed) ? typed : 0;
+                selection.Gil = long.TryParse(string.Concat(gilText.Where(char.IsAsciiDigit)), out var typed) ? Math.Min(typed, 999_999_999) : 0; // the most you can carry
                 startError = null;
             }
             editingGil = ImGui.IsItemActive();

@@ -92,12 +92,13 @@ public static class BulkActions
     /// <summary>Are gear-set items kept back? (Also for taking gear out of the armoury chest, where gear sets keep it.)</summary>
     public static bool KeepsGearSets(BulkActionKind kind) => UsesItemUp(kind) || kind == BulkActionKind.ReturnToBags;
 
-    /// <summary>Does the run press Yes on a yes/no box that follows? (Not in a trade: there, only its own known questions are answered.)</summary>
+    /// <summary>Does the run press Yes on a yes/no box that follows? (Not in a trade: there, only its own known
+    /// questions are answered. Nor for a move, which asks nothing: a box that opens during one is something else, like an invite.)</summary>
     public static bool PressesYes(BulkActionKind kind, Configuration config) => kind switch
     {
         BulkActionKind.MenuEntry => config.CustomPressesYes,
         BulkActionKind.Trade => false,
-        _ => true,
+        _ => !IsMove(kind),
     };
 
     /// <summary>Does the action take one of a stack at a time (so "whole stacks" goes round again)?</summary>
