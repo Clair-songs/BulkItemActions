@@ -179,9 +179,9 @@ public sealed class Runner
                    $"{BulkActions.Title(kind)} only takes items from there. Deselect {(elsewhere == 1 ? "it" : "them")} first.";
         }
         // Gear-set items the run will skip need no room.
-        var kept = config.ProtectGearSets && BulkActions.KeepsGearSets(kind) ? Bags.GearSetItems() : [];
+        var kept = config.ProtectGearSets && kind == BulkActionKind.ReturnToBags ? Bags.GearSetItems() : [];
         return kind == BulkActionKind.PlaceInArmoury ? ArmouryProblem(picks)
-            : BulkActions.IsMove(kind) ? RoomProblem(kind, kept.Count == 0 ? picks : picks.Where(k => !Bags.InGearSet(k, kept)).ToList())
+            : BulkActions.IsMove(kind) ? RoomProblem(kind, kept.Count == 0 ? picks : picks.Where(k => !kept.Contains(k)).ToList())
             : null;
     }
 
@@ -732,7 +732,7 @@ public sealed class Runner
         }
         current.Now = now;
         var info = Bags.Info(now.ItemId);
-        if (config.ProtectGearSets && BulkActions.KeepsGearSets(action) && Bags.InGearSet(now, Bags.GearSetItems()))
+        if (config.ProtectGearSets && BulkActions.KeepsGearSets(action) && Bags.GearSetItems().Contains(now))
         {
             Skip("it's saved in a gear set (turn off “Skip gear-set items” to include it).");
             return;

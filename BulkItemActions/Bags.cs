@@ -396,7 +396,7 @@ public static unsafe class Bags
                 var key = new ItemKey(t, i, id, item->IsHighQuality());
                 list.Add(new BagItem(
                     key, (int)item->GetQuantity(),
-                    item->GetSpiritbondOrCollectability(), Info(id), InGearSet(key, gearSets), Materia(item), CanTrade(item)));
+                    item->GetSpiritbondOrCollectability(), Info(id), gearSets.Contains(key), Materia(item), CanTrade(item)));
             }
         }
         return list;
@@ -572,26 +572,90 @@ public static unsafe class Bags
         return mgr != null && mgr->TradeLocalState == TradeState.TradeRequestPending;
     }
 
-    /// <summary>
-    /// Is the item one of those saved in a gear set? Only one you carry can be: the same item with a
-    /// retainer or in your saddlebag is a spare copy.
-    /// </summary>
-    public static bool InGearSet(ItemKey key, HashSet<uint> saved) => In(Storage.Carried, key.Container) && saved.Contains(key.ItemId);
+    /// <summary>A copy of a gear-set item you carry or wear.</summary>
+    private readonly record struct Copy(ItemKey Key, Melded[] Materia, uint Glamour, byte Stain0, byte Stain1, ushort Spiritbond);
 
-    /// <summary>The items saved in any of your gear sets (base item ids).</summary>
-    public static HashSet<uint> GearSetItems()
+    /// <summary>
+    /// The slots of the items your gear sets use. A gear set doesn't say which copy of an item it means,
+    /// only its quality, materia, glamour and dyes, so each of its items is matched to one copy you have:
+    /// the same quality and materia, then the closest look, then the one you wear, the one in the armoury
+    /// chest, and the most worn-in. If no copy has that materia (it was melded after the set was saved),
+    /// any could be the one, so all are kept. Copies with a retainer or in your saddlebag never count.
+    /// </summary>
+    public static HashSet<ItemKey> GearSetItems()
     {
-        var ids = new HashSet<uint>();
+        var kept = new HashSet<ItemKey>();
         var m = RaptureGearsetModule.Instance();
-        if (m == null) return ids;
+        if (m == null) return kept;
+
+        var sets = new List<List<(uint Id, bool Hq, Melded[] Materia, uint Glamour, byte Stain0, byte Stain1)>>();
         for (var i = 0; i < 100; i++)
         {
             if (!m->IsValidGearset(i)) continue;
             var set = m->GetGearset(i);
             if (set == null) continue;
+            var wanted = new List<(uint, bool, Melded[], uint, byte, byte)>();
             foreach (ref var item in set->Items)
-                if (item.ItemId != 0) ids.Add(item.ItemId % 500_000); // HQ ids are +1,000,000, collectables +500,000
+            {
+                if (item.ItemId == 0) continue;
+                var materia = new List<Melded>();
+                for (var n = 0; n < 5; n++)
+                    if (item.Materia[n] != 0) materia.Add(new Melded(item.Materia[n], item.MateriaGrades[n]));
+                // HQ ids are +1,000,000, collectables +500,000.
+                wanted.Add((item.ItemId % 500_000, item.ItemId >= 1_000_000, materia.ToArray(), item.GlamourId, item.Stain0Id, item.Stain1Id));
+            }
+            sets.Add(wanted);
         }
-        return ids;
+        if (sets.Count == 0) return kept;
+
+        var copies = Copies(sets.SelectMany(s => s).Select(w => w.Id).ToHashSet());
+        var used = new HashSet<ItemKey>();
+        foreach (var set in sets)
+        {
+            // A set with two of the same ring needs two copies.
+            used.Clear();
+            foreach (var want in set)
+            {
+                if (!copies.TryGetValue(want.Id, out var all)) continue;
+                var quality = all.Where(c => c.Key.Hq == want.Hq).ToList();
+                if (quality.Count == 0) quality = all;
+                var same = quality.Where(c => c.Key.Hq == want.Hq && !used.Contains(c.Key) && c.Materia.SequenceEqual(want.Materia)).ToList();
+                if (same.Count == 0)
+                {
+                    kept.UnionWith(quality.Select(c => c.Key));
+                    continue;
+                }
+                var best = same
+                    .OrderByDescending(c => (c.Glamour == want.Glamour ? 1 : 0) + (c.Stain0 == want.Stain0 ? 1 : 0) + (c.Stain1 == want.Stain1 ? 1 : 0))
+                    .ThenByDescending(c => c.Key.Container == InventoryType.EquippedItems ? 2 : IsArmoury(c.Key.Container) ? 1 : 0)
+                    .ThenByDescending(c => c.Spiritbond)
+                    .First();
+                used.Add(best.Key);
+                kept.Add(best.Key);
+            }
+        }
+        return kept;
+    }
+
+    /// <summary>Every copy of these items that you carry or wear, by item.</summary>
+    private static Dictionary<uint, List<Copy>> Copies(HashSet<uint> ids)
+    {
+        var copies = new Dictionary<uint, List<Copy>>();
+        foreach (var t in BagPages.Concat(ArmouryPages).Append(InventoryType.EquippedItems))
+        {
+            var c = Container(t);
+            if (c == null) continue;
+            for (var i = 0; i < c->Size; i++)
+            {
+                var item = c->GetInventorySlot(i);
+                if (item == null || item->IsEmpty()) continue;
+                var id = item->GetBaseItemId();
+                if (!ids.Contains(id)) continue;
+                if (!copies.TryGetValue(id, out var list)) copies[id] = list = [];
+                list.Add(new Copy(new ItemKey(t, i, id, item->IsHighQuality()), Materia(item), item->GetGlamourId(),
+                    item->GetStain(0), item->GetStain(1), item->GetSpiritbondOrCollectability()));
+            }
+        }
+        return copies;
     }
 }
