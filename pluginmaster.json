@@ -3,7 +3,7 @@
     "Author": "Clair-songs",
     "Name": "Bulk Item Actions",
     "InternalName": "BulkItemActions",
-    "AssemblyVersion": "0.1.52.0",
+    "AssemblyVersion": "0.1.53.0",
     "Description": "Testing release: this plugin is new and hasn't been tried much in game yet. Start with a few items, and keep anything you care about out of a Discard or Trade run.\n\nPick items from a list of your bags and armoury chest, grouped by item type (search by name, or by job to find its weapons, filter by item level, or select everything an action works on), or right-click an item and choose \"Add to Bulk Selection\". Hover an item to see its card with its stats, melded materia and vendor price. Then choose what to do with them: Desynthesize, Discard, Extract Materia or Aetherial Reduction. You can move gear between your bags and armoury chest in bulk. While a retainer or your saddlebag is open, you can also put items in it or take them out in bulk (Return to Inventory can take items from the armoury chest and the open saddlebag or retainer in one go); a move only starts if there's room for every item. While a trade with another player is open, you can give that player everything you picked, plus gil: the plugin completes the trade and requests the next one, five items and up to 1,000,000 gil at a time, accepting whatever they offer. The plugin works through your items one at a time: for most actions, it opens the item's menu, picks the entry and answers the game's confirmation, if there is one.\n\nItems saved in a gear set are skipped by default when you desynthesize, discard, reduce, trade or return items to your bags. The plugin asks you once more before it discards or trades anything, and a run stops if you enter combat, change zones or log out. You can also sort your bags and armoury chest from the window. Open it with /bulkitems.",
     "Punchline": "Select many items in your bags and armoury chest, then desynthesize, discard, reduce, trade or extract materia from all of them.",
     "ApplicableVersion": "any",
@@ -32,10 +32,10 @@
     "IsHide": false,
     "IsTestingExclusive": false,
     "DownloadCount": 0,
-    "LastUpdate": 1798021654,
+    "LastUpdate": 1798100378,
     "DownloadLinkInstall": "https://raw.githubusercontent.com/Clair-songs/BulkItemActions/main/plugins/BulkItemActions/latest.zip",
     "DownloadLinkUpdate": "https://raw.githubusercontent.com/Clair-songs/BulkItemActions/main/plugins/BulkItemActions/latest.zip",
     "DownloadLinkTesting": "https://raw.githubusercontent.com/Clair-songs/BulkItemActions/main/plugins/BulkItemActions/latest.zip",
-    "Changelog": "0.1.52\n- Return to Inventory now also takes items from your open saddlebag or retainer.\n- New look: clearer colors, smaller checkboxes and a tidier list.\n- The action menu is grouped, and the options are shorter. \"Whole stacks\" is now next to the action, and \"Group by type\" is in the options.\n- Removed the \"Menu entry by name\" action.\n- Spare copies in your saddlebag or with a retainer are no longer marked as gear-set items."
+    "Changelog": "0.1.53\n- If you have two of the same item, only the copy your gear set uses is marked and skipped, not both.\nNew in 0.1.52: Return to Inventory also takes items from your open saddlebag or retainer, the window has a new look, and the \"Menu entry by name\" action was removed."
   }
 ]
